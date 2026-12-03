@@ -50,19 +50,83 @@ label{display:block;color:var(--mut);font-size:12px;margin:8px 0 3px}
 </style>
 </head>
 <body>
-<header><div><h1>🏢 شغل العقارات</h1><small id="dt"></small></div><div class="row"><button class="b sm" data-act="quickadd">+ عميل</button></div></header>
+<header><div><h1>🏢 شغل العقارات</h1><small id="dt"></small> <small id="sy" data-act="syncnow" style="cursor:pointer"></small></div><div class="row"><button class="b sm" data-act="quickadd">+ عميل</button></div></header>
 <main id="app"></main>
 <nav id="nav"></nav>
-<div id="modal"></div>
+<div id="modal"></div><div id="lock"></div>
 <script>
 const KEY='re_crm_v1';
 const STATUSES=['جديد','اتصلت','مهتم','معاينة','تفاوض','حجز','تم البيع','مش مهتم'];
 const OUTCOMES=[['رد','✅ رد'],['مردش','📵 مردش'],['مشغول','⏳ مشغول'],['مهتم','🔥 مهتم'],['مش مهتم','❌ مش مهتم'],['رقم غلط','⚠️ رقم غلط']];
 const TABS=[['today','📅','النهارده'],['leads','👥','العملاء'],['calls','📞','مكالمات'],['visits','📍','معاينات'],['deals','💰','صفقات'],['more','⚙️','المزيد']];
-let S=load();
 let ui={tab:'today',q:'',st:'الكل',callFilter:'الكل'};
-function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.leads)return d}catch(e){}return{leads:[],calls:[],visits:[],deals:[],projects:[]}}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('مش قادر يحفظ: '+e.message)}}
+const SYNC_URL='https://script.google.com/macros/s/AKfycbxGe8J1UU95mtZ7a4M192XwC9JSNGZz2xQ8kUs3EkA9hiSJBo2nbq1Zmk1gOp6p1tMf/exec';
+const COLS=['leads','calls','visits','deals','projects'];
+const PKEY='re_crm_pass_v1';
+function empty(){return{leads:[],calls:[],visits:[],deals:[],projects:[],u:{},del:{}}}
+function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.leads){d.u=d.u||{};d.del=d.del||{};COLS.forEach(c=>d[c]=d[c]||[]);return d}}catch(e){}return empty()}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('مش قادر يحفظ: '+e.message)}}
+let snap={},cryptoKey=null,syncing=false,dirty=false,again=false,pushTimer=null,needLock=false;
+function initSnap(){snap={};COLS.forEach(c=>S[c].forEach(r=>snap[r.id]=JSON.stringify(r)))}
+function track(){const now=Date.now(),seen={};COLS.forEach(c=>S[c].forEach(r=>{seen[r.id]=1;const t=JSON.stringify(r);if(snap[r.id]!==t){S.u[r.id]=now;snap[r.id]=t;delete S.del[r.id]}}));Object.keys(snap).forEach(id=>{if(!seen[id]){S.del[id]=now;delete snap[id];delete S.u[id]}})}
+function save(){track();persist();dirty=true;if(cryptoKey){clearTimeout(pushTimer);pushTimer=setTimeout(sync,1200)}}
+const b64=u8=>{let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s)};
+const unb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+async function deriveKey(pass){const km=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt:new TextEncoder().encode('re-crm-v1-salt'),iterations:150000,hash:'SHA-256'},km,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function enc(obj){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},cryptoKey,new TextEncoder().encode(JSON.stringify(obj)));return JSON.stringify({v:1,iv:b64(iv),ct:b64(new Uint8Array(ct))})}
+async function dec(txt){const o=JSON.parse(txt);if(!o.ct)return null;const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(o.iv)},cryptoKey,unb64(o.ct));return JSON.parse(new TextDecoder().decode(pt))}
+async function fetchRemote(){const r=await fetch(SYNC_URL,{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return await r.text()}
+async function pushRemote(t){if(t.length>450000)alert('البيانات قربت تتخطى حد التخزين السحابي. نزّل نسخة احتياطية.');const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:t});if(!r.ok)throw new Error('http '+r.status)}
+const payload=()=>({leads:S.leads,calls:S.calls,visits:S.visits,deals:S.deals,projects:S.projects,u:S.u,del:S.del});
+const sig=o=>{const ids=[];COLS.forEach(c=>(o[c]||[]).forEach(r=>ids.push(r.id+':'+((o.u||{})[r.id]||0))));return ids.sort().join(',')+'|'+Object.keys(o.del||{}).sort().join(',')};
+function merge(R){
+  const before=sig(S);
+  if(!R)return{changedLocal:false,needPush:true};
+  const del=Object.assign({},S.del);Object.keys(R.del||{}).forEach(id=>{del[id]=Math.max(del[id]||0,R.del[id])});
+  const nu={},cols={};
+  COLS.forEach(c=>{const m=new Map();S[c].forEach(r=>m.set(r.id,{r,u:S.u[r.id]||0}));(R[c]||[]).forEach(r=>{const u=(R.u||{})[r.id]||0;const e=m.get(r.id);if(!e||u>e.u)m.set(r.id,{r,u})});
+    const out=[];m.forEach((e,id)=>{if((del[id]||0)>e.u)return;out.push(e.r);nu[id]=e.u});cols[c]=out});
+  const cut=Date.now()-60*864e5;Object.keys(del).forEach(id=>{if(del[id]<cut)delete del[id]});
+  COLS.forEach(c=>S[c]=cols[c]);S.u=nu;S.del=del;initSnap();
+  const after=sig(S);
+  return{changedLocal:after!==before,needPush:after!==sig(R)};
+}
+function setSy(k){const el=document.getElementById('sy');if(!el)return;el.textContent={ok:'☁️ متزامن',sync:'⏳ بيزامن...',off:'⚠️ مفيش اتصال (البيانات محفوظة على الجهاز)',bad:'🔒 كلمة السر محتاجة تتدخل'}[k]||''}
+async function sync(){
+  if(!cryptoKey)return;if(syncing){again=true;return}
+  syncing=true;setSy('sync');
+  try{
+    const t=await fetchRemote();let R=null;
+    if(t&&t.trim()!=='{}'){R=await dec(t)}
+    const m=merge(R);
+    if(m.changedLocal){persist();const busy=document.querySelector('#modal .ov')||/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||'');if(!busy)render()}
+    if(m.needPush||dirty||!R){dirty=false;await pushRemote(await enc(payload()))}
+    setSy('ok');
+  }catch(e){if(e&&e.name==='OperationError'){setSy('bad');cryptoKey=null;showLock('كلمة السر اتغيرت أو غلط. اكتب كلمة السر تاني.',false)}else setSy('off')}
+  finally{syncing=false;if(again){again=false;setTimeout(sync,500)}}
+}
+function showLock(msg,first){
+  document.getElementById('lock').innerHTML=`<div class="ov" style="align-items:center"><div class="md" style="border-radius:18px;max-width:420px"><h2 style="margin-top:0">🔐 ${first?'أنشئ كلمة سر':'اكتب كلمة السر'}</h2><div class="mut" style="font-size:13px">${first?'كلمة السر دي هتشفّر بياناتك قبل ما تتحفظ في السحابة، وهتكتبها مرة واحدة على كل جهاز. لو نسيتها مش هتتسترجع.':'بيانات شغلك متشفرة. اكتب كلمة السر لفتحها على الجهاز ده.'}</div>${msg?`<div class="late" style="margin-top:8px">${esc(msg)}</div>`:''}<label>كلمة السر</label><input id="lk1" type="password" autocomplete="off">${first?'<label>أكّد كلمة السر</label><input id="lk2" type="password" autocomplete="off">':''}<div class="row" style="margin-top:12px"><button class="b gold" data-act="unlock" data-first="${first?1:0}">${first?'إنشاء':'فتح'}</button>${first?'':'<button class="b" data-act="lockreset">نسيت كلمة السر</button>'}<button class="b" data-act="nosync">استخدم من غير مزامنة</button></div></div></div>`;
+  setTimeout(()=>{const i=document.getElementById('lk1');if(i)i.focus()},50)}
+function hideLock(){document.getElementById('lock').innerHTML=''}
+async function doUnlock(first){
+  const p=v('lk1');if(p.length<6){showLock('كلمة السر لازم 6 حروف على الأقل',first);return}
+  if(first&&p!==v('lk2')){showLock('كلمتين السر مش زي بعض',first);return}
+  try{cryptoKey=await deriveKey(p);
+    if(!first){const t=await fetchRemote();if(t&&t.trim()!=='{}'){try{await dec(t)}catch(e){cryptoKey=null;showLock('كلمة السر غلط',false);return}}}
+    if(window._reset){window._reset=0;await pushRemote(await enc(payload()))}localStorage.setItem(PKEY,p);hideLock();startSync()}catch(e){cryptoKey=null;showLock('مفيش اتصال بالسحابة. جرب تاني.',first)}}
+function startSync(){initSnap();render();sync()}
+async function boot(){
+  initSnap();render();
+  const p=localStorage.getItem(PKEY);
+  if(p==='off'){setSy('');return}
+  if(p){try{cryptoKey=await deriveKey(p);startSync()}catch(e){setSy('off')}return}
+  try{const t=await fetchRemote();showLock('',!(t&&t.trim()!=='{}'))}catch(e){setSy('off');showLock('مفيش اتصال بالسحابة. تقدر تشتغل من غير مزامنة دلوقتي.',false)}
+}
+setInterval(()=>{if(document.visibilityState==='visible')sync()},30000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sync()});
+
+let S=load();
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const pad=n=>String(n).padStart(2,'0');
 const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
@@ -145,7 +209,7 @@ function vMore(){
   <h2>💾 نسخة احتياطية</h2>
   <div class="card"><div class="mut" style="font-size:13px;margin-bottom:8px">البيانات محفوظة في متصفحك على الجهاز ده بس. خد نسخة بشكل دوري، وفي حالة تغيير الجهاز استرجعها.</div>
   <div class="row"><button class="b gold" data-act="export">⬇️ نزّل نسخة</button><button class="b" data-act="import">⬆️ استرجاع نسخة</button><button class="b" data-act="csv">📄 تصدير العملاء CSV</button></div></div>
-  <div class="card"><button class="b bad" data-act="wipe">مسح كل البيانات</button></div>`}
+  <div class="card"><div class="mut" style="font-size:13px;margin-bottom:8px">المزامنة: ${cryptoKey?'شغالة (البيانات متشفرة في السحابة وبتظهر على كل أجهزتك بنفس الكلمة).':'مقفولة على الجهاز ده.'}</div><div class="row"><button class="b" data-act="syncnow">🔄 زامن دلوقتي</button><button class="b" data-act="logout">تسجيل خروج من الجهاز</button><button class="b bad" data-act="wipe">مسح كل البيانات</button></div></div>`}
 
 function modal(html){document.getElementById('modal').innerHTML=`<div class="ov" data-close="1"><div class="md">${html}</div></div>`}
 function closeM(){document.getElementById('modal').innerHTML=''}
@@ -215,12 +279,17 @@ document.addEventListener('click',e=>{
     v('b_txt').split(/\n/).forEach(line=>{line=line.trim();if(!line)return;const m=line.replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c)).match(/(\+?\d[\d\s-]{7,})/);const ph=m?normPhone(m[1]):'';const name=line.replace(m?m[0]:'','').replace(/[,،:-]/g,' ').trim();if(!ph&&!name)return;if(ph&&have.has(ph)){dup++;return}have.add(ph);S.leads.push({id:uid(),created:today(),last:'',name,phone:ph,project:'',budget:'',source:src,status:'جديد',next:'',notes:''});n++});
     save();closeM();render();alert('اتضاف '+n+' عميل'+(dup?' · '+dup+' رقم مكرر اتجاهل':''));break}
   case'export':{const b=new Blob([JSON.stringify(S)],{type:'application/json'});const u=URL.createObjectURL(b);const x=document.createElement('a');x.href=u;x.download='re-crm-'+today()+'.json';document.body.appendChild(x);x.click();x.remove();break}
-  case'import':modal(`<h2 style="margin-top:0">استرجاع نسخة</h2><input type="file" id="imp" accept=".json,application/json"><div class="mut" style="font-size:13px;margin-top:8px">هيستبدل كل البيانات الحالية.</div><div class="row" style="margin-top:12px"><button class="b" data-close="1">إلغاء</button></div>`);document.getElementById('imp').onchange=ev=>{const f=ev.target.files[0];if(!f)return;f.text().then(tx=>{try{const d=JSON.parse(tx);if(!d.leads)throw 0;if(confirm('استبدال البيانات الحالية؟')){S=Object.assign({leads:[],calls:[],visits:[],deals:[],projects:[]},d);save();closeM();render()}}catch(_){alert('الملف مش نسخة صحيحة')}})};break;
+  case'import':modal(`<h2 style="margin-top:0">استرجاع نسخة</h2><input type="file" id="imp" accept=".json,application/json"><div class="mut" style="font-size:13px;margin-top:8px">هيستبدل كل البيانات الحالية.</div><div class="row" style="margin-top:12px"><button class="b" data-close="1">إلغاء</button></div>`);document.getElementById('imp').onchange=ev=>{const f=ev.target.files[0];if(!f)return;f.text().then(tx=>{try{const d=JSON.parse(tx);if(!d.leads)throw 0;if(confirm('استبدال البيانات الحالية؟')){COLS.forEach(c=>S[c]=d[c]||[]);save();closeM();render()}}catch(_){alert('الملف مش نسخة صحيحة')}})};break;
   case'csv':{const rows=[['الاسم','الرقم','المشروع','الميزانية','المصدر','الحالة','المتابعة','ملاحظات']].concat(S.leads.map(l=>[l.name,l.phone,l.project,l.budget,l.source,l.status,l.next,l.notes]));const csv='\ufeff'+rows.map(r=>r.map(c=>'"'+String(c==null?'':c).replace(/"/g,'""')+'"').join(',')).join('\n');const u=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));const x=document.createElement('a');x.href=u;x.download='clients-'+today()+'.csv';document.body.appendChild(x);x.click();x.remove();break}
-  case'wipe':if(confirm('تمسح كل البيانات نهائي؟')&&confirm('متأكد؟ مفيش رجوع')){S={leads:[],calls:[],visits:[],deals:[],projects:[]};save();render()}break;
+  case'unlock':doUnlock(t.dataset.first==='1');break;
+  case'nosync':localStorage.setItem(PKEY,'off');cryptoKey=null;hideLock();setSy('');break;
+  case'syncnow':sync();break;
+  case'lockreset':if(confirm('ده هيمسح البيانات المتشفرة القديمة من السحابة ويستبدلها بالموجود على الجهاز ده بكلمة سر جديدة. متأكد؟')){hideLock();window._reset=1;showLock('اكتب كلمة سر جديدة',true)}break;
+  case'logout':(async()=>{if(!confirm('هيمسح البيانات من الجهاز ده (هتفضل محفوظة في السحابة). متأكد؟'))return;if(cryptoKey){await sync()}if(dirty&&!confirm('فيه تغييرات ماتزامنتش لسه. تمسح برضو؟'))return;localStorage.removeItem(KEY);localStorage.removeItem(PKEY);location.reload()})();break;
+  case'wipe':if(confirm('تمسح كل البيانات نهائي؟')&&confirm('متأكد؟ مفيش رجوع')){COLS.forEach(c=>S[c]=[]);save();render()}break;
   }
 });
-render();
+boot();
 </script>
 </body>
 </html>
