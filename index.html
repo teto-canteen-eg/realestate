@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>نظام شغل العقارات</title>
+<style>
+:root{--bg:#0e1116;--card:#171c24;--card2:#1e2530;--line:#2a3340;--tx:#eef2f7;--mut:#8b97a8;--gold:#d4a84b;--ok:#3ecf8e;--bad:#ff6b6b;--blue:#4da3ff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;font-size:15px;padding-bottom:80px}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+header h1{margin:0;font-size:18px;color:var(--gold)}
+header small{color:var(--mut)}
+main{max-width:900px;margin:0 auto;padding:14px}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;z-index:6;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;border:0;color:var(--mut);padding:10px 2px;font-size:12px;font-family:inherit;cursor:pointer}
+nav button b{display:block;font-size:19px;margin-bottom:2px}
+nav button.on{color:var(--gold)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sp{justify-content:space-between}
+h2{font-size:16px;margin:16px 0 8px;color:var(--gold)}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+@media(min-width:640px){.grid{grid-template-columns:repeat(4,1fr)}}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}
+.stat b{display:block;font-size:22px}
+.stat span{color:var(--mut);font-size:12px}
+button.b,a.b{background:var(--card2);color:var(--tx);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:14px;font-family:inherit;cursor:pointer;text-decoration:none;display:inline-block}
+.b.gold{background:var(--gold);color:#111;border-color:var(--gold);font-weight:700}
+.b.ok{background:#16382b;border-color:#1f5c44;color:var(--ok)}
+.b.bad{color:var(--bad)}
+.b.sm{padding:5px 9px;font-size:13px}
+input,select,textarea{width:100%;background:var(--card2);color:var(--tx);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:15px;font-family:inherit}
+textarea{min-height:70px}
+label{display:block;color:var(--mut);font-size:12px;margin:8px 0 3px}
+.tag{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;background:var(--card2);border:1px solid var(--line)}
+.mut{color:var(--mut)}
+.late{color:var(--bad)}.today{color:var(--gold)}.good{color:var(--ok)}
+.name{font-weight:700;font-size:16px}
+.empty{text-align:center;color:var(--mut);padding:24px}
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.md{background:var(--card);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px}
+@media(min-width:640px){.ov{align-items:center}.md{border-radius:18px}}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{padding:6px 11px;border-radius:99px;border:1px solid var(--line);background:var(--card2);color:var(--tx);font-family:inherit;font-size:13px;cursor:pointer}
+.chip.on{background:var(--gold);color:#111;border-color:var(--gold)}
+.bar{height:8px;background:var(--card2);border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--gold)}
+.note{font-size:13px;color:var(--mut);white-space:pre-wrap;margin-top:4px}
+</style>
+</head>
+<body>
+<header><div><h1>🏢 شغل العقارات</h1><small id="dt"></small></div><div class="row"><button class="b sm" data-act="quickadd">+ عميل</button></div></header>
+<main id="app"></main>
+<nav id="nav"></nav>
+<div id="modal"></div>
+<script>
+const KEY='re_crm_v1';
+const STATUSES=['جديد','اتصلت','مهتم','معاينة','تفاوض','حجز','تم البيع','مش مهتم'];
+const OUTCOMES=[['رد','✅ رد'],['مردش','📵 مردش'],['مشغول','⏳ مشغول'],['مهتم','🔥 مهتم'],['مش مهتم','❌ مش مهتم'],['رقم غلط','⚠️ رقم غلط']];
+const TABS=[['today','📅','النهارده'],['leads','👥','العملاء'],['calls','📞','مكالمات'],['visits','📍','معاينات'],['deals','💰','صفقات'],['more','⚙️','المزيد']];
+let S=load();
+let ui={tab:'today',q:'',st:'الكل',callFilter:'الكل'};
+function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.leads)return d}catch(e){}return{leads:[],calls:[],visits:[],deals:[],projects:[]}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('مش قادر يحفظ: '+e.message)}}
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const today=()=>ymd(new Date());
+const addDays=n=>{const d=new Date();d.setDate(d.getDate()+n);return ymd(d)};
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf=n=>Number(n||0).toLocaleString('en-US');
+function normPhone(p){let d=String(p||'').replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/\D/g,'');if(d.startsWith('0020'))d='0'+d.slice(4);else if(d.startsWith('20')&&d.length>=12)d='0'+d.slice(2);else if(/^1\d{9}$/.test(d))d='0'+d;return d}
+const waLink=p=>{const d=normPhone(p);return d?'https://wa.me/20'+d.replace(/^0/,''):'#'};
+const lead=id=>S.leads.find(l=>l.id===id);
+function dlabel(d){if(!d)return'';const t=today();if(d<t)return'<span class="late">متأخر · '+d+'</span>';if(d===t)return'<span class="today">النهارده</span>';if(d===addDays(1))return'<span>بكرة</span>';return'<span>'+d+'</span>'}
+function fmtTs(ts){const d=new Date(ts);return ymd(d)+' '+pad(d.getHours())+':'+pad(d.getMinutes())}
+
+function render(){
+  document.getElementById('dt').textContent=new Date().toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long'});
+  document.getElementById('nav').innerHTML=TABS.map(t=>`<button class="${ui.tab===t[0]?'on':''}" data-tab="${t[0]}"><b>${t[1]}</b>${t[2]}</button>`).join('');
+  const f={today:vToday,leads:vLeads,calls:vCalls,visits:vVisits,deals:vDeals,more:vMore}[ui.tab];
+  document.getElementById('app').innerHTML=f();
+}
+function leadCard(l,extra){
+  const ph=normPhone(l.phone);
+  return `<div class="card"><div class="row sp"><div><div class="name">${esc(l.name||'بدون اسم')}</div><div class="mut" dir="ltr" style="text-align:right">${esc(ph)}</div></div><span class="tag">${esc(l.status)}</span></div>
+  <div class="row mut" style="margin-top:6px;font-size:13px">${l.project?'🏗 '+esc(l.project):''} ${l.budget?'· 💵 '+nf(l.budget):''} ${l.source?'· '+esc(l.source):''}</div>
+  <div class="row" style="margin-top:4px;font-size:13px">${l.next?'⏰ '+dlabel(l.next):'<span class="mut">مفيش متابعة محددة</span>'} ${l.last?'<span class="mut">· آخر تواصل '+l.last+'</span>':''}</div>
+  ${l.notes?`<div class="note">${esc(l.notes)}</div>`:''}${extra||''}
+  <div class="row" style="margin-top:10px">
+  ${ph?`<a class="b ok sm" href="tel:${ph}">📞 اتصل</a><a class="b sm" target="_blank" rel="noopener" href="${waLink(ph)}">واتساب</a>`:''}
+  <button class="b gold sm" data-act="calllog" data-id="${l.id}">سجّل مكالمة</button>
+  <button class="b sm" data-act="visitnew" data-id="${l.id}">معاينة</button>
+  <button class="b sm" data-act="editlead" data-id="${l.id}">تعديل</button></div></div>`}
+function vToday(){
+  const t=today();
+  const due=S.leads.filter(l=>l.next&&l.next<=t&&!['تم البيع','مش مهتم'].includes(l.status)).sort((a,b)=>a.next.localeCompare(b.next));
+  const vis=S.visits.filter(v=>!v.done&&v.date>=t).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).slice(0,5);
+  const lateV=S.visits.filter(v=>!v.done&&v.date<t);
+  const callsToday=S.calls.filter(c=>ymd(new Date(c.ts))===t);
+  const newL=S.leads.filter(l=>l.status==='جديد').length;
+  let h=`<div class="grid"><div class="stat"><b>${due.length}</b><span>متابعات مطلوبة</span></div><div class="stat"><b>${callsToday.length}</b><span>مكالمات النهارده</span></div><div class="stat"><b>${newL}</b><span>عملاء جدد</span></div><div class="stat"><b>${S.leads.length}</b><span>كل العملاء</span></div></div>`;
+  h+='<h2>📞 متابعات النهارده والمتأخرة</h2>';
+  h+=due.length?due.map(l=>leadCard(l)).join(''):'<div class="empty">مفيش متابعات مطلوبة 👌<br>ضيف عملاء أو حدد معاد متابعة.</div>';
+  h+='<h2>📍 المعاينات الجاية</h2>';
+  h+=(lateV.length?`<div class="card late">فيه ${lateV.length} معاينة عدّت ومتعلمة مش تمت، راجعها في تبويب المعاينات.</div>`:'');
+  h+=vis.length?vis.map(visitCard).join(''):'<div class="empty">مفيش معاينات جاية</div>';
+  return h}
+function vLeads(){
+  const q=ui.q.trim().toLowerCase();
+  let ls=S.leads.filter(l=>(ui.st==='الكل'||l.status===ui.st)&&(!q||[l.name,l.phone,l.project,l.notes,l.source].join(' ').toLowerCase().includes(q)));
+  ls=ls.sort((a,b)=>(a.next||'9999').localeCompare(b.next||'9999'));
+  const cnt=s=>S.leads.filter(l=>l.status===s).length;
+  return `<input id="q" placeholder="🔍 ابحث بالاسم أو الرقم أو المشروع" value="${esc(ui.q)}">
+  <div class="chips" style="margin:10px 0"><button class="chip ${ui.st==='الكل'?'on':''}" data-st="الكل">الكل ${S.leads.length}</button>${STATUSES.map(s=>`<button class="chip ${ui.st===s?'on':''}" data-st="${s}">${s} ${cnt(s)}</button>`).join('')}</div>
+  <div class="row" style="margin-bottom:10px"><button class="b gold" data-act="quickadd">+ عميل جديد</button><button class="b" data-act="bulk">📋 لصق أرقام كتير</button></div>
+  ${ls.length?ls.map(l=>leadCard(l)).join(''):'<div class="empty">مفيش عملاء هنا</div>'}`}
+function vCalls(){
+  const cs=[...S.calls].sort((a,b)=>b.ts-a.ts).filter(c=>ui.callFilter==='الكل'||c.outcome===ui.callFilter);
+  const t=today(),tc=S.calls.filter(c=>ymd(new Date(c.ts))===t);
+  const ans=tc.filter(c=>['رد','مهتم','مش مهتم'].includes(c.outcome)).length;
+  let h=`<div class="grid"><div class="stat"><b>${tc.length}</b><span>مكالمات النهارده</span></div><div class="stat"><b>${ans}</b><span>اتردّ عليها</span></div><div class="stat"><b>${S.calls.length}</b><span>كل المكالمات</span></div><div class="stat"><b>${S.calls.filter(c=>c.outcome==='مهتم').length}</b><span>مهتمين</span></div></div>`;
+  h+=`<div class="chips" style="margin:12px 0"><button class="chip ${ui.callFilter==='الكل'?'on':''}" data-cf="الكل">الكل</button>${OUTCOMES.map(o=>`<button class="chip ${ui.callFilter===o[0]?'on':''}" data-cf="${o[0]}">${o[1]}</button>`).join('')}</div>`;
+  h+=cs.length?cs.slice(0,200).map(c=>{const l=lead(c.leadId);return `<div class="card"><div class="row sp"><div class="name">${esc(l?l.name:'(محذوف)')}</div><span class="tag">${esc(c.outcome)}</span></div><div class="mut" style="font-size:12px">${fmtTs(c.ts)}</div>${c.note?`<div class="note">${esc(c.note)}</div>`:''}</div>`}).join(''):'<div class="empty">لسه مفيش مكالمات متسجلة. من كارت العميل دوس "سجّل مكالمة".</div>';
+  return h}
+function visitCard(v){const l=lead(v.leadId);return `<div class="card"><div class="row sp"><div><div class="name">${esc(l?l.name:'(عميل محذوف)')}</div><div style="font-size:13px">${dlabel(v.date)} ${v.time?'· 🕒 '+esc(v.time):''}</div></div>${v.done?'<span class="tag good">تمت</span>':''}</div>${v.place?`<div class="mut" style="font-size:13px">📍 ${esc(v.place)}</div>`:''}${v.note?`<div class="note">${esc(v.note)}</div>`:''}
+  <div class="row" style="margin-top:8px">${v.done?'':`<button class="b ok sm" data-act="visitdone" data-id="${v.id}">تمت</button>`}<button class="b sm bad" data-act="visitdel" data-id="${v.id}">حذف</button></div></div>`}
+function vVisits(){
+  const up=S.visits.filter(v=>!v.done).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+  const dn=S.visits.filter(v=>v.done).sort((a,b)=>b.date.localeCompare(a.date));
+  return `<div class="mut" style="margin-bottom:8px">لإضافة معاينة: من كارت العميل دوس "معاينة".</div><h2>جاية / مستنية</h2>${up.length?up.map(visitCard).join(''):'<div class="empty">مفيش</div>'}<h2>اللي تمت</h2>${dn.length?dn.map(visitCard).join(''):'<div class="empty">مفيش</div>'}`}
+function dealCalc(d){return Math.round(Number(d.value||0)*Number(d.pct||0)/100)}
+function vDeals(){
+  const ds=[...S.deals].sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  const tot=ds.reduce((a,d)=>a+dealCalc(d),0),paid=ds.filter(d=>d.paid).reduce((a,d)=>a+dealCalc(d),0);
+  return `<div class="grid"><div class="stat"><b>${ds.length}</b><span>صفقات</span></div><div class="stat"><b>${nf(tot)}</b><span>إجمالي العمولات</span></div><div class="stat"><b class="good">${nf(paid)}</b><span>اتحصل</span></div><div class="stat"><b class="today">${nf(tot-paid)}</b><span>لسه</span></div></div>
+  <div class="row" style="margin:12px 0"><button class="b gold" data-act="dealnew">+ صفقة</button></div>
+  ${ds.length?ds.map(d=>{const l=lead(d.leadId);return `<div class="card"><div class="row sp"><div class="name">${esc(l?l.name:d.client||'—')}</div><span class="tag ${d.paid?'good':''}">${d.paid?'العمولة اتحصلت':'العمولة لسه'}</span></div><div class="mut" style="font-size:13px">${esc(d.project||'')} ${d.unit?'· '+esc(d.unit):''} · ${d.date||''}</div><div style="margin-top:6px">قيمة الوحدة: <b>${nf(d.value)}</b> · العمولة ${d.pct||0}% = <b class="good">${nf(dealCalc(d))}</b></div><div class="row" style="margin-top:8px"><button class="b sm" data-act="dealpaid" data-id="${d.id}">${d.paid?'إلغاء التحصيل':'علّم إنها اتحصلت'}</button><button class="b sm" data-act="dealedit" data-id="${d.id}">تعديل</button><button class="b sm bad" data-act="dealdel" data-id="${d.id}">حذف</button></div></div>`}).join(''):'<div class="empty">لسه مفيش صفقات</div>'}`}
+function vMore(){
+  const max=Math.max(1,...STATUSES.map(s=>S.leads.filter(l=>l.status===s).length));
+  return `<h2>📊 مراحل العملاء</h2><div class="card">${STATUSES.map(s=>{const n=S.leads.filter(l=>l.status===s).length;return `<div style="margin:6px 0"><div class="row sp"><span>${s}</span><b>${n}</b></div><div class="bar"><i style="width:${n/max*100}%"></i></div></div>`}).join('')}</div>
+  <h2>🏗 المشاريع والوحدات</h2><button class="b gold sm" data-act="projnew">+ مشروع</button>
+  ${S.projects.map(p=>`<div class="card"><div class="row sp"><div class="name">${esc(p.name)}</div><div class="row"><button class="b sm" data-act="projedit" data-id="${p.id}">تعديل</button><button class="b sm bad" data-act="projdel" data-id="${p.id}">حذف</button></div></div><div class="mut" style="font-size:13px">${esc(p.area||'')} ${p.price?'· من '+esc(p.price):''}</div>${p.notes?`<div class="note">${esc(p.notes)}</div>`:''}</div>`).join('')}
+  <h2>💾 نسخة احتياطية</h2>
+  <div class="card"><div class="mut" style="font-size:13px;margin-bottom:8px">البيانات محفوظة في متصفحك على الجهاز ده بس. خد نسخة بشكل دوري، وفي حالة تغيير الجهاز استرجعها.</div>
+  <div class="row"><button class="b gold" data-act="export">⬇️ نزّل نسخة</button><button class="b" data-act="import">⬆️ استرجاع نسخة</button><button class="b" data-act="csv">📄 تصدير العملاء CSV</button></div></div>
+  <div class="card"><button class="b bad" data-act="wipe">مسح كل البيانات</button></div>`}
+
+function modal(html){document.getElementById('modal').innerHTML=`<div class="ov" data-close="1"><div class="md">${html}</div></div>`}
+function closeM(){document.getElementById('modal').innerHTML=''}
+const v=id=>document.getElementById(id).value;
+function statusOpts(s){return STATUSES.map(x=>`<option ${x===s?'selected':''}>${x}</option>`).join('')}
+function leadForm(l){l=l||{status:'جديد'};
+  modal(`<h2 style="margin-top:0">${l.id?'تعديل عميل':'عميل جديد'}</h2>
+  <label>الاسم</label><input id="f_name" value="${esc(l.name)}"><label>رقم الموبايل</label><input id="f_phone" inputmode="tel" dir="ltr" style="text-align:right" value="${esc(l.phone)}">
+  <label>المشروع / المنطقة المهتم بيها</label><input id="f_project" value="${esc(l.project)}"><label>الميزانية (جنيه)</label><input id="f_budget" inputmode="numeric" value="${esc(l.budget)}">
+  <label>المصدر</label><input id="f_source" placeholder="فيسبوك / جروب / ترشيح / كولد كول" value="${esc(l.source)}">
+  <label>الحالة</label><select id="f_status">${statusOpts(l.status)}</select>
+  <label>معاد المتابعة الجاي</label><input id="f_next" type="date" value="${esc(l.next)}">
+  <label>ملاحظات</label><textarea id="f_notes">${esc(l.notes)}</textarea>
+  <div class="row" style="margin-top:12px"><button class="b gold" data-act="savelead" data-id="${l.id||''}">حفظ</button><button class="b" data-close="1">إلغاء</button>${l.id?`<button class="b bad" data-act="dellead" data-id="${l.id}" style="margin-inline-start:auto">حذف</button>`:''}</div>`)}
+let callCtx={};
+function callForm(id){const l=lead(id);callCtx={id,outcome:'رد',next:''};
+  modal(`<h2 style="margin-top:0">مكالمة مع ${esc(l.name)}</h2><label>النتيجة</label><div class="chips" id="oc">${OUTCOMES.map(o=>`<button class="chip ${o[0]==='رد'?'on':''}" data-oc="${o[0]}">${o[1]}</button>`).join('')}</div>
+  <label>ملاحظات المكالمة</label><textarea id="c_note"></textarea>
+  <label>المتابعة الجاية</label><div class="chips" id="nx">${[['',' من غير'],[addDays(1),'بكرة'],[addDays(3),'بعد 3 أيام'],[addDays(7),'بعد أسبوع'],[addDays(14),'بعد أسبوعين']].map(x=>`<button class="chip" data-nx="${x[0]}">${x[1]}</button>`).join('')}</div>
+  <input id="c_next" type="date" style="margin-top:8px">
+  <label>غيّر الحالة (اختياري)</label><select id="c_status"><option value="">زي ما هي (${esc(l.status)})</option>${STATUSES.map(s=>`<option>${s}</option>`).join('')}</select>
+  <div class="row" style="margin-top:12px"><button class="b gold" data-act="savecall">حفظ</button><button class="b" data-close="1">إلغاء</button></div>`)}
+function visitForm(id){modal(`<h2 style="margin-top:0">معاينة جديدة · ${esc(lead(id).name)}</h2><label>التاريخ</label><input id="v_date" type="date" value="${addDays(1)}"><label>الساعة</label><input id="v_time" type="time"><label>المكان / الوحدة</label><input id="v_place"><label>ملاحظات</label><textarea id="v_note"></textarea><div class="row" style="margin-top:12px"><button class="b gold" data-act="savevisit" data-id="${id}">حفظ</button><button class="b" data-close="1">إلغاء</button></div>`)}
+function dealForm(d){d=d||{pct:2,date:today()};
+  modal(`<h2 style="margin-top:0">${d.id?'تعديل صفقة':'صفقة جديدة'}</h2><label>العميل</label><select id="d_lead"><option value="">—</option>${S.leads.map(l=>`<option value="${l.id}" ${l.id===d.leadId?'selected':''}>${esc(l.name)}</option>`).join('')}</select>
+  <label>المشروع</label><input id="d_project" value="${esc(d.project)}"><label>الوحدة</label><input id="d_unit" value="${esc(d.unit)}"><label>قيمة الوحدة</label><input id="d_value" inputmode="numeric" value="${esc(d.value)}"><label>نسبة العمولة %</label><input id="d_pct" inputmode="decimal" value="${esc(d.pct)}"><label>التاريخ</label><input id="d_date" type="date" value="${esc(d.date)}">
+  <div class="row" style="margin-top:12px"><button class="b gold" data-act="savedeal" data-id="${d.id||''}">حفظ</button><button class="b" data-close="1">إلغاء</button></div>`)}
+function projForm(p){p=p||{};modal(`<h2 style="margin-top:0">مشروع</h2><label>الاسم</label><input id="p_name" value="${esc(p.name)}"><label>المنطقة</label><input id="p_area" value="${esc(p.area)}"><label>السعر / بيبدأ من</label><input id="p_price" value="${esc(p.price)}"><label>ملاحظات (مساحات، سداد، مطور...)</label><textarea id="p_notes">${esc(p.notes)}</textarea><div class="row" style="margin-top:12px"><button class="b gold" data-act="saveproj" data-id="${p.id||''}">حفظ</button><button class="b" data-close="1">إلغاء</button></div>`)}
+
+document.addEventListener('input',e=>{if(e.target.id==='q'){ui.q=e.target.value;const p=e.target.selectionStart;render();const q=document.getElementById('q');q.focus();q.setSelectionRange(p,p)}});
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-tab],[data-st],[data-cf],[data-oc],[data-nx],[data-act],[data-close]');if(!t)return;
+  if(t.dataset.tab){ui.tab=t.dataset.tab;render();window.scrollTo(0,0);return}
+  if(t.dataset.st){ui.st=t.dataset.st;render();return}
+  if(t.dataset.cf){ui.callFilter=t.dataset.cf;render();return}
+  if(t.dataset.oc){callCtx.outcome=t.dataset.oc;document.querySelectorAll('#oc .chip').forEach(c=>c.classList.toggle('on',c===t));return}
+  if(t.dataset.nx!==undefined&&t.closest('#nx')){callCtx.next=t.dataset.nx;document.getElementById('c_next').value=t.dataset.nx;document.querySelectorAll('#nx .chip').forEach(c=>c.classList.toggle('on',c===t));return}
+  if(t.dataset.close&&!t.dataset.act){if(t.classList.contains('ov')&&e.target!==t)return;closeM();return}
+  const id=t.dataset.id,a=t.dataset.act;
+  switch(a){
+  case'quickadd':leadForm();break;
+  case'editlead':leadForm(lead(id));break;
+  case'savelead':{const o={name:v('f_name').trim(),phone:normPhone(v('f_phone')),project:v('f_project').trim(),budget:v('f_budget').replace(/\D/g,''),source:v('f_source').trim(),status:v('f_status'),next:v('f_next'),notes:v('f_notes')};
+    if(!o.name&&!o.phone){alert('اكتب اسم أو رقم');return}
+    if(id)Object.assign(lead(id),o);else S.leads.unshift(Object.assign({id:uid(),created:today(),last:''},o));save();closeM();render();break}
+  case'dellead':if(confirm('تحذف العميل وكل مكالماته؟')){S.leads=S.leads.filter(l=>l.id!==id);S.calls=S.calls.filter(c=>c.leadId!==id);S.visits=S.visits.filter(x=>x.leadId!==id);save();closeM();render()}break;
+  case'calllog':callForm(id);break;
+  case'savecall':{const l=lead(callCtx.id);const nx=v('c_next');S.calls.push({id:uid(),leadId:l.id,ts:Date.now(),outcome:callCtx.outcome,note:v('c_note')});l.last=today();l.next=nx;
+    const st=v('c_status');if(st)l.status=st;else if(l.status==='جديد')l.status=callCtx.outcome==='مهتم'?'مهتم':'اتصلت';
+    if(callCtx.outcome==='مش مهتم'&&!st)l.status='مش مهتم';
+    save();closeM();render();break}
+  case'visitnew':visitForm(id);break;
+  case'savevisit':{S.visits.push({id:uid(),leadId:id,date:v('v_date'),time:v('v_time'),place:v('v_place'),note:v('v_note'),done:false});const l=lead(id);if(['جديد','اتصلت','مهتم'].includes(l.status))l.status='معاينة';l.next=v('v_date');save();closeM();render();break}
+  case'visitdone':S.visits.find(x=>x.id===id).done=true;save();render();break;
+  case'visitdel':if(confirm('تحذف المعاينة؟')){S.visits=S.visits.filter(x=>x.id!==id);save();render()}break;
+  case'dealnew':dealForm();break;
+  case'dealedit':dealForm(S.deals.find(d=>d.id===id));break;
+  case'savedeal':{const o={leadId:v('d_lead'),project:v('d_project'),unit:v('d_unit'),value:v('d_value').replace(/[^\d.]/g,''),pct:v('d_pct'),date:v('d_date')};if(id)Object.assign(S.deals.find(d=>d.id===id),o);else S.deals.push(Object.assign({id:uid(),paid:false},o));if(o.leadId){const l=lead(o.leadId);if(l&&!['تم البيع'].includes(l.status)){l.status='تم البيع';l.next=''}}save();closeM();render();break}
+  case'dealpaid':{const d=S.deals.find(d=>d.id===id);d.paid=!d.paid;save();render();break}
+  case'dealdel':if(confirm('تحذف الصفقة؟')){S.deals=S.deals.filter(d=>d.id!==id);save();render()}break;
+  case'projnew':projForm();break;
+  case'projedit':projForm(S.projects.find(p=>p.id===id));break;
+  case'saveproj':{const o={name:v('p_name'),area:v('p_area'),price:v('p_price'),notes:v('p_notes')};if(!o.name){alert('اكتب اسم المشروع');return}if(id)Object.assign(S.projects.find(p=>p.id===id),o);else S.projects.push(Object.assign({id:uid()},o));save();closeM();render();break}
+  case'projdel':if(confirm('تحذف المشروع؟')){S.projects=S.projects.filter(p=>p.id!==id);save();render()}break;
+  case'bulk':modal(`<h2 style="margin-top:0">لصق أرقام كتير</h2><div class="mut" style="font-size:13px">كل سطر عميل: الاسم والرقم (بأي ترتيب). مثال:<br>أحمد محمد 01012345678<br>01122334455</div><label>المصدر (اختياري)</label><input id="b_src"><label>الأرقام</label><textarea id="b_txt" style="min-height:180px"></textarea><div class="row" style="margin-top:12px"><button class="b gold" data-act="savebulk">إضافة</button><button class="b" data-close="1">إلغاء</button></div>`);break;
+  case'savebulk':{const src=v('b_src');let n=0,dup=0;const have=new Set(S.leads.map(l=>l.phone));
+    v('b_txt').split(/\n/).forEach(line=>{line=line.trim();if(!line)return;const m=line.replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c)).match(/(\+?\d[\d\s-]{7,})/);const ph=m?normPhone(m[1]):'';const name=line.replace(m?m[0]:'','').replace(/[,،:-]/g,' ').trim();if(!ph&&!name)return;if(ph&&have.has(ph)){dup++;return}have.add(ph);S.leads.push({id:uid(),created:today(),last:'',name,phone:ph,project:'',budget:'',source:src,status:'جديد',next:'',notes:''});n++});
+    save();closeM();render();alert('اتضاف '+n+' عميل'+(dup?' · '+dup+' رقم مكرر اتجاهل':''));break}
+  case'export':{const b=new Blob([JSON.stringify(S)],{type:'application/json'});const u=URL.createObjectURL(b);const x=document.createElement('a');x.href=u;x.download='re-crm-'+today()+'.json';document.body.appendChild(x);x.click();x.remove();break}
+  case'import':modal(`<h2 style="margin-top:0">استرجاع نسخة</h2><input type="file" id="imp" accept=".json,application/json"><div class="mut" style="font-size:13px;margin-top:8px">هيستبدل كل البيانات الحالية.</div><div class="row" style="margin-top:12px"><button class="b" data-close="1">إلغاء</button></div>`);document.getElementById('imp').onchange=ev=>{const f=ev.target.files[0];if(!f)return;f.text().then(tx=>{try{const d=JSON.parse(tx);if(!d.leads)throw 0;if(confirm('استبدال البيانات الحالية؟')){S=Object.assign({leads:[],calls:[],visits:[],deals:[],projects:[]},d);save();closeM();render()}}catch(_){alert('الملف مش نسخة صحيحة')}})};break;
+  case'csv':{const rows=[['الاسم','الرقم','المشروع','الميزانية','المصدر','الحالة','المتابعة','ملاحظات']].concat(S.leads.map(l=>[l.name,l.phone,l.project,l.budget,l.source,l.status,l.next,l.notes]));const csv='\ufeff'+rows.map(r=>r.map(c=>'"'+String(c==null?'':c).replace(/"/g,'""')+'"').join(',')).join('\n');const u=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));const x=document.createElement('a');x.href=u;x.download='clients-'+today()+'.csv';document.body.appendChild(x);x.click();x.remove();break}
+  case'wipe':if(confirm('تمسح كل البيانات نهائي؟')&&confirm('متأكد؟ مفيش رجوع')){S={leads:[],calls:[],visits:[],deals:[],projects:[]};save();render()}break;
+  }
+});
+render();
+</script>
+</body>
+</html>
