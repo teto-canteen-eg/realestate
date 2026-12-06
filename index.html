@@ -331,9 +331,11 @@ document.addEventListener('click',e=>{
     S.ccalls.push({id:uid(),ccId:c.id,ts:Date.now(),outcome:callCtx.outcome,note:v('c_note')});
     c.last=today();c.next=v('c_next');
     const st=v('c_status');
-    if(st)c.status=st;else if(c.status==='جديد')c.status=callCtx.outcome==='مهتم'?'مهتم':'اتصلت';
-    if(callCtx.outcome==='مش مهتم'&&!st)c.status='مش مهتم';
-    if(callCtx.outcome==='رقم غلط'&&!st)c.status='رقم غلط';
+    if(st)c.status=st;
+    else if(callCtx.outcome==='مهتم')c.status='مهتم';
+    else if(callCtx.outcome==='مش مهتم')c.status='مش مهتم';
+    else if(callCtx.outcome==='رقم غلط')c.status='رقم غلط';
+    else if(c.status==='جديد')c.status='اتصلت';
     save();closeM();render();break}
   case'ccbulk':modal(`<h2 style="margin-top:0">لصق أرقام كولد كول</h2><div class="mut" style="font-size:13px">كل سطر رقم، والاسم لو موجود. مثال:<br>أحمد محمد 01012345678<br>01122334455</div><label>الأرقام</label><textarea id="ccb_txt" style="min-height:180px"></textarea><div class="row" style="margin-top:12px"><button class="b gold" data-act="saveccbulk">إضافة</button><button class="b" data-close="1">إلغاء</button></div>`);break;
   case'saveccbulk':{let n=0,dup=0;const have=new Set(S.cc.map(c=>c.phone).concat(S.leads.map(l=>l.phone)));
