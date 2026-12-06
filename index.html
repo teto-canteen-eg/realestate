@@ -13,7 +13,7 @@ header h1{margin:0;font-size:18px;color:var(--gold)}
 header small{color:var(--mut)}
 main{max-width:900px;margin:0 auto;padding:14px}
 nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;z-index:6;padding-bottom:env(safe-area-inset-bottom)}
-nav button{flex:1;background:none;border:0;color:var(--mut);padding:9px 1px;font-size:11.5px;font-family:inherit;cursor:pointer}
+nav button{flex:1;background:none;border:0;color:var(--mut);padding:8px 0;font-size:10.5px;font-family:inherit;cursor:pointer;white-space:nowrap}
 nav button b{display:block;font-size:17px;margin-bottom:2px}
 nav button.on{color:var(--gold)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
@@ -47,6 +47,22 @@ label{display:block;color:var(--mut);font-size:12px;margin:8px 0 3px}
 .bar{height:8px;background:var(--card2);border-radius:99px;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--gold)}
 .note{font-size:13px;color:var(--mut);white-space:pre-wrap;margin-top:4px}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{color:var(--mut);font-weight:400;font-size:12px;padding:5px 1px;text-align:center}
+.tbl td{padding:7px 1px;text-align:center;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.tbl td:first-child,.tbl th:first-child{text-align:right;color:var(--mut);font-size:12px;white-space:nowrap}
+.tbl tr.sum td{font-weight:700;color:var(--gold)}
+.rday{padding:8px 0;border-top:1px solid var(--line)}
+.rday:first-child{border-top:0;padding-top:0}
+.board{display:flex;gap:8px;overflow-x:auto;padding:2px 0 8px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
+.col{flex:0 0 78%;max-width:250px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px;scroll-snap-align:start}
+.col h4{margin:0 0 7px;font-size:13px;color:var(--gold);display:flex;justify-content:space-between;gap:6px}
+.pcard{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:8px;margin-bottom:6px}
+.pcard .nm{font-weight:700;font-size:14px}
+.task{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}
+.task:first-child{border-top:0}
+.task .tt{flex:1;font-size:14px}
+.chk{width:24px;height:24px;border-radius:7px;border:1px solid var(--line);background:var(--card2);color:transparent;font-size:14px;line-height:1;padding:0;cursor:pointer;flex:0 0 auto}
 </style>
 </head>
 <body>
@@ -59,12 +75,12 @@ const KEY='re_crm_v1';
 const STATUSES=['جديد','اتصلت','مهتم','معاينة','تفاوض','حجز','تم البيع','مش مهتم'];
 const OUTCOMES=[['رد','✅ رد'],['مردش','📵 مردش'],['مشغول','⏳ مشغول'],['مهتم','🔥 مهتم'],['مش مهتم','❌ مش مهتم'],['رقم غلط','⚠️ رقم غلط']];
 const CC_STATUSES=['جديد','اتصلت','مهتم','مش مهتم','رقم غلط'];
-const TABS=[['today','📅','النهارده'],['leads','👥','العملاء'],['cc','❄️','كولد كول'],['calls','📞','مكالمات'],['visits','📍','معاينات'],['deals','💰','صفقات'],['more','⚙️','المزيد']];
+const TABS=[['today','📅','النهارده'],['leads','👥','العملاء'],['cc','❄️','كولد كول'],['calls','📞','مكالمات'],['visits','📍','معاينات'],['deals','💰','صفقات'],['reports','📊','التقارير'],['more','⚙️','المزيد']];
 let ui={tab:'today',q:'',st:'الكل',callFilter:'الكل',ccSt:'الكل'};
 const SYNC_URL='https://script.google.com/macros/s/AKfycbxGe8J1UU95mtZ7a4M192XwC9JSNGZz2xQ8kUs3EkA9hiSJBo2nbq1Zmk1gOp6p1tMf/exec';
-const COLS=['leads','calls','visits','deals','projects','cc','ccalls'];
+const COLS=['leads','calls','visits','deals','projects','cc','ccalls','reps','tasks','units'];
 const PKEY='re_crm_pass_v1';
-function empty(){return{leads:[],calls:[],visits:[],deals:[],projects:[],cc:[],ccalls:[],u:{},del:{}}}
+function empty(){return{leads:[],calls:[],visits:[],deals:[],projects:[],cc:[],ccalls:[],reps:[],tasks:[],units:[],u:{},del:{}}}
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.leads){d.u=d.u||{};d.del=d.del||{};COLS.forEach(c=>d[c]=d[c]||[]);return d}}catch(e){}return empty()}
 function persist(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('مش قادر يحفظ: '+e.message)}}
 let snap={},cryptoKey=null,syncing=false,dirty=false,again=false,pushTimer=null,needLock=false;
@@ -78,7 +94,7 @@ async function enc(obj){const iv=crypto.getRandomValues(new Uint8Array(12));cons
 async function dec(txt){const o=JSON.parse(txt);if(!o.ct)return null;const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(o.iv)},cryptoKey,unb64(o.ct));return JSON.parse(new TextDecoder().decode(pt))}
 async function fetchRemote(){const r=await fetch(SYNC_URL,{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return await r.text()}
 async function pushRemote(t){if(t.length>450000)alert('البيانات قربت تتخطى حد التخزين السحابي. نزّل نسخة احتياطية.');const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:t});if(!r.ok)throw new Error('http '+r.status)}
-const payload=()=>({leads:S.leads,calls:S.calls,visits:S.visits,deals:S.deals,projects:S.projects,cc:S.cc,ccalls:S.ccalls,u:S.u,del:S.del});
+const payload=()=>({leads:S.leads,calls:S.calls,visits:S.visits,deals:S.deals,projects:S.projects,cc:S.cc,ccalls:S.ccalls,reps:S.reps,tasks:S.tasks,units:S.units,u:S.u,del:S.del});
 const sig=o=>{const ids=[];COLS.forEach(c=>(o[c]||[]).forEach(r=>ids.push(r.id+':'+((o.u||{})[r.id]||0))));return ids.sort().join(',')+'|'+Object.keys(o.del||{}).sort().join(',')};
 function merge(R){
   const before=sig(S);
@@ -144,9 +160,45 @@ function fmtTs(ts){const d=new Date(ts);return ymd(d)+' '+pad(d.getHours())+':'+
 function render(){
   document.getElementById('dt').textContent=new Date().toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long'});
   document.getElementById('nav').innerHTML=TABS.map(t=>`<button class="${ui.tab===t[0]?'on':''}" data-tab="${t[0]}"><b>${t[1]}</b>${t[2]}</button>`).join('');
-  const f={today:vToday,leads:vLeads,cc:vCC,calls:vCalls,visits:vVisits,deals:vDeals,more:vMore}[ui.tab];
+  const f={today:vToday,leads:vLeads,cc:vCC,calls:vCalls,visits:vVisits,deals:vDeals,reports:vReports,more:vMore}[ui.tab];
   document.getElementById('app').innerHTML=f();
 }
+const WDAYS=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+const wdOf=k=>WDAYS[new Date(k+'T00:00:00').getDay()];
+const REPF=[['numbers','أرقام كتبتها'],['answered','رد'],['noAnswer','مردش'],['interested','مهتم']];
+const repOf=d=>S.reps.find(r=>r.date===d);
+function repSum(list){const o={numbers:0,answered:0,noAnswer:0,interested:0};list.forEach(r=>REPF.forEach(f=>{o[f[0]]+=Number(r[f[0]]||0)}));return o}
+const repRate=s=>{const n=s.numbers;return n?Math.round(s.answered/n*100)+'%':'—'};
+function vReports(){
+  const t=today(),wf=addDays(-6),mf=t.slice(0,7)+'-01';
+  const td=repOf(t);
+  const sT=repSum(S.reps.filter(r=>r.date===t)),sW=repSum(S.reps.filter(r=>r.date>=wf&&r.date<=t)),sM=repSum(S.reps.filter(r=>r.date>=mf&&r.date<=t)),sA=repSum(S.reps);
+  const row=(lbl,s,cls)=>`<tr class="${cls||''}"><td>${lbl}</td>${REPF.map(f=>`<td>${nf(s[f[0]])}</td>`).join('')}</tr>`;
+  let h='<h2>📊 التقارير</h2>';
+  h+=`<div class="card"><div class="row sp"><b>تسجيل النهارده</b><span class="mut" style="font-size:12px">${wdOf(t)} ${t.slice(8)}/${t.slice(5,7)}</span></div>`;
+  if(td){h+=`<div class="grid" style="margin-top:8px">${REPF.map(f=>`<div class="stat"><b>${nf(td[f[0]])}</b><span>${f[1]}</span></div>`).join('')}</div><div class="row" style="margin-top:10px"><button class="b gold sm" data-act="repedit" data-id="${td.id}">✏️ تعديل أرقام النهارده</button><button class="b sm" data-act="repnew">🗓 يوم تاني</button></div>`}
+  else{h+=`<div class="mut" style="font-size:13px;margin-top:6px">لسه مسجلتش أرقام النهارده. اكتب الأرقام بإيدك وأنا أجمعها.</div><div class="row" style="margin-top:8px"><button class="b gold" data-act="repnew">✍️ سجّل أرقام النهارده</button></div>`}
+  h+='</div>';
+  h+=`<h2>الإجماليات</h2><div class="card"><table class="tbl"><thead><tr><th>الفترة</th>${REPF.map(f=>`<th>${f[1]}</th>`).join('')}</tr></thead><tbody>${row('النهارده',sT)}${row('آخر 7 أيام',sW)}${row('الشهر',sM)}${row('الإجمالي',sA,'sum')}</tbody></table>
+  <div class="grid" style="margin-top:10px"><div class="stat"><b>${repRate(sT)}</b><span>نسبة الرد النهارده</span></div><div class="stat"><b>${repRate(sM)}</b><span>نسبة الرد الشهر</span></div></div>
+  <div class="note" style="margin-top:8px">الأرقام دي اللي بتكتبها بإيدك في كل يوم، مش محسوبة من التبويبات التانية.</div></div>`;
+  const days=[...S.reps].sort((a,b)=>b.date.localeCompare(a.date));
+  const mx=Math.max(1,...days.map(d=>Number(d.numbers||0)));
+  h+='<h2>اليوم بيوم</h2>';
+  h+=days.length?`<div class="card">${days.slice(0,31).map(d=>`<div class="rday"><div class="row sp"><b style="font-size:13px">${wdOf(d.date)} ${d.date.slice(8)}/${d.date.slice(5,7)}</b><span class="row" style="gap:4px"><button class="b sm" data-act="repedit" data-id="${d.id}">✏️</button><button class="b sm bad" data-act="repdel" data-id="${d.id}">🗑</button></span></div><div class="mut" style="font-size:12px;margin:2px 0">${nf(d.numbers)} رقم · ${nf(d.answered)} رد · ${nf(d.noAnswer)} مردش · ${nf(d.interested)} مهتم</div><div class="bar"><i style="width:${Number(d.numbers||0)/mx*100}%"></i></div></div>`).join('')}</div>`:'<div class="empty">لسه مفيش أيام متسجلة</div>';
+  const added=S.leads.filter(l=>l.created===t);
+  h+=`<h2>👥 ضفت عملاء بإيدك</h2><div class="card"><div class="mut" style="font-size:13px">أي عميل بتضيفه من هنا ينزل في تبويب العملاء بالاسم والرقم.</div>
+  <div class="row" style="margin-top:8px"><button class="b gold" data-act="quickadd">+ عميل جديد</button><button class="b" data-act="bulk">📋 لصق أرقام كتير</button></div>
+  ${added.length?`<div style="margin-top:10px"><div class="mut" style="font-size:12px">ضفت النهارده ${added.length} عميل</div>${added.map(l=>`<div class="row sp" style="border-top:1px solid var(--line);padding:7px 0"><span>${esc(l.name||'بدون اسم')}</span><span class="mut" dir="ltr" style="font-size:13px">${esc(normPhone(l.phone))}</span></div>`).join('')}</div>`:`<div class="mut" style="font-size:12px;margin-top:8px">مفيش عملاء اتضافوا النهارده.</div>`}</div>`;
+  return h}
+function repForm(r){r=r||{date:today()};
+  modal(`<h2 style="margin-top:0">${r.id?'تعديل يوم':'تسجيل يوم'}</h2>
+  <label>التاريخ</label><input id="r_date" type="date" value="${esc(r.date)}">
+  <label>عدد الأرقام اللي كتبتها</label><input id="r_numbers" inputmode="numeric" value="${esc(r.numbers)}">
+  <label>اللي رد</label><input id="r_answered" inputmode="numeric" value="${esc(r.answered)}">
+  <label>اللي مردش</label><input id="r_noAnswer" inputmode="numeric" value="${esc(r.noAnswer)}">
+  <label>اللي مهتم</label><input id="r_interested" inputmode="numeric" value="${esc(r.interested)}">
+  <div class="row" style="margin-top:12px"><button class="b gold" data-act="saverep" data-id="${r.id||''}">حفظ</button><button class="b" data-close="1">إلغاء</button>${r.id?`<button class="b bad" data-act="repdel" data-id="${r.id}" style="margin-inline-start:auto">حذف</button>`:''}</div>`)}
 function leadCard(l,extra){
   const ph=normPhone(l.phone);
   return `<div class="card"><div class="row sp"><div><div class="name">${esc(l.name||'بدون اسم')}</div><div class="mut" dir="ltr" style="text-align:right">${esc(ph)}</div></div><span class="tag">${esc(l.status)}</span></div>
@@ -169,6 +221,7 @@ function vToday(){
   const newL=S.leads.filter(l=>l.status==='جديد').length;
   let h=`<div class="grid"><div class="stat"><b>${due.length}</b><span>متابعات مطلوبة</span></div><div class="stat"><b>${callsToday.length}</b><span>مكالمات العملاء</span></div><div class="stat"><b>${ccToday}</b><span>كولد كول النهارده</span></div><div class="stat"><b>${newL}</b><span>عملاء جدد</span></div><div class="stat" style="grid-column:1/-1"><b>${S.leads.length}</b><span>كل العملاء</span></div></div>`;
   if(ccDue.length)h+=`<div class="card" style="border-color:var(--gold)"><div class="row sp"><b>❄️ ${ccDue.length} متابعة كولد كول مستنية</b><button class="b sm" data-tab="cc">افتح</button></div></div>`;
+  if(!repOf(t))h+=`<div class="card"><div class="row sp"><b>📊 مسجلتش أرقام النهارده</b><button class="b sm gold" data-tab="reports">سجّل</button></div></div>`;
   h+='<h2>📞 متابعات النهارده والمتأخرة</h2>';
   h+=due.length?due.map(l=>leadCard(l)).join(''):'<div class="empty">مفيش متابعات مطلوبة 👌<br>ضيف عملاء أو حدد معاد متابعة.</div>';
   h+='<h2>📍 المعاينات الجاية</h2>';
@@ -309,6 +362,15 @@ document.addEventListener('click',e=>{
   const id=t.dataset.id,a=t.dataset.act;
   switch(a){
   case'quickadd':leadForm();break;
+  case'repnew':repForm();break;
+  case'repedit':repForm(S.reps.find(r=>r.id===id));break;
+  case'saverep':{const date=v('r_date');if(!date){alert('اختار التاريخ');return}
+    const o={date,numbers:v('r_numbers').replace(/\D/g,''),answered:v('r_answered').replace(/\D/g,''),noAnswer:v('r_noAnswer').replace(/\D/g,''),interested:v('r_interested').replace(/\D/g,'')};
+    const ex=id?S.reps.find(r=>r.id===id):S.reps.find(r=>r.date===date);
+    if(!ex&&S.reps.some(r=>r.date===date)){alert('اليوم ده متسجل قبل كده، عدّله من القايمة.');return}
+    if(ex)Object.assign(ex,o);else S.reps.push(Object.assign({id:uid()},o));
+    save();closeM();render();break}
+  case'repdel':if(confirm('تحذف تسجيل اليوم ده؟')){S.reps=S.reps.filter(r=>r.id!==id);save();closeM();render()}break;
   case'editlead':leadForm(lead(id));break;
   case'savelead':{const o={name:v('f_name').trim(),phone:normPhone(v('f_phone')),project:v('f_project').trim(),budget:v('f_budget').replace(/\D/g,''),source:v('f_source').trim(),status:v('f_status'),next:v('f_next'),notes:v('f_notes')};
     if(!o.name&&!o.phone){alert('اكتب اسم أو رقم');return}
