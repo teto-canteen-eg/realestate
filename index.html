@@ -90,7 +90,7 @@ const CC_STATUSES=['جديد','اتصلت','مهتم','مش مهتم','رقم غ
 const DSTAGES=['جديد','متابعة','زيارة','حجز','تعاقد'];
 const dstage=d=>d.stage||'تعاقد';
 const TABS=[['today','📅','النهارده'],['leads','👥','العملاء'],['cc','❄️','كولد كول'],['calls','📞','مكالمات'],['visits','📍','معاينات'],['deals','💰','صفقات'],['reports','📊','التقارير'],['more','⚙️','المزيد']];
-let ui={tab:'today',q:'',st:'الكل',callFilter:'الكل',ccSt:'الكل',dv:'board',rp:'today',rf:'',rt:''};
+let ui={tab:'today',q:'',st:'الكل',callFilter:'الكل',ccSt:'الكل',dv:'board',rp:'today',rf:'',rt:'',unSt:'الكل'};
 const SYNC_URL='https://script.google.com/macros/s/AKfycbxGe8J1UU95mtZ7a4M192XwC9JSNGZz2xQ8kUs3EkA9hiSJBo2nbq1Zmk1gOp6p1tMf/exec';
 const COLS=['leads','calls','visits','deals','projects','cc','ccalls','reps','tasks','units'];
 const PKEY='re_crm_pass_v1';
@@ -249,6 +249,7 @@ function vReports(){
   const wf=addDays(-6),mf=t.slice(0,7)+'-01';
   const sT=repSum(repsIn(t,t)),sW=repSum(repsIn(wf,t)),sM=repSum(repsIn(mf,t)),sA=repSum(S.reps);
   const row=(lbl,sm)=>`<tr><td>${lbl}</td>${REPF.map(f=>`<td>${nf(sm[f[0]])}</td>`).join('')}</tr>`;
+  h+=vAnalytics();
   h+=`<h2>الإجماليات</h2><div class="card"><table class="tbl"><thead><tr><th>الفترة</th>${REPF.map(f=>`<th>${f[1]}</th>`).join('')}</tr></thead><tbody>${row('النهارده',sT)}${row('آخر 7 أيام',sW)}${row('الشهر',sM)}<tr class="sum"><td>الإجمالي</td>${REPF.map(f=>`<td>${nf(sA[f[0]])}</td>`).join('')}</tr></tbody></table><div class="note" style="margin-top:8px">الأرقام دي اللي بتكتبها بإيدك، مش محسوبة من التبويبات التانية.</div></div>`;
   // day by day
   const days=[...S.reps].sort((a,b)=>b.date.localeCompare(a.date));
@@ -260,6 +261,21 @@ function vReports(){
   h+=`<h2>👥 ضفت عملاء بإيدك</h2><div class="card"><div class="mut" style="font-size:13px">أي عميل بتضيفه من هنا ينزل في تبويب العملاء بالاسم والرقم.</div>
   <div class="row" style="margin-top:8px"><button class="b gold" data-act="quickadd">+ عميل جديد</button><button class="b" data-act="bulk">📋 لصق أرقام كتير</button></div>
   ${added.length?`<div style="margin-top:10px"><div class="mut" style="font-size:12px">ضفت النهارده ${added.length} عميل</div>${added.map(l=>`<div class="row sp" style="border-top:1px solid var(--line);padding:7px 0"><span>${esc(l.name||'بدون اسم')}</span><span class="mut" dir="ltr" style="font-size:13px">${esc(normPhone(l.phone))}</span></div>`).join('')}</div>`:`<div class="mut" style="font-size:12px;margin-top:8px">مفيش عملاء اتضافوا النهارده.</div>`}</div>`;
+  return h}
+function srcStats(){const m=new Map();S.leads.forEach(l=>{const k=(l.source||'').trim()||'من غير مصدر';m.set(k,(m.get(k)||0)+1)});return [...m.entries()].sort((a,b)=>b[1]-a[1])}
+function monthKeys(n){const out=[],d=new Date();d.setDate(1);for(let i=n-1;i>=0;i--){const x=new Date(d.getFullYear(),d.getMonth()-i,1);out.push(x.getFullYear()+'-'+pad(x.getMonth()+1))}return out}
+function vAnalytics(){
+  const src=srcStats(),maxS=Math.max(1,...src.map(x=>x[1]));
+  const sold=S.leads.filter(l=>l.status==='تم البيع').length;
+  const conv=S.leads.length?Math.round(sold/S.leads.length*100):0;
+  const months=monthKeys(6);
+  const callsM=months.map(k=>S.calls.filter(c=>ymd(new Date(c.ts)).slice(0,7)===k).length);
+  const visM=months.map(k=>S.visits.filter(v=>(v.date||'').slice(0,7)===k).length);
+  const mx=Math.max(1,...callsM,...visM);
+  const mlab=k=>new Date(k+'-01T00:00:00').toLocaleDateString('ar-EG',{month:'long',year:'numeric'});
+  let h=`<h2>تحليلات الشغل</h2><div class="card"><b>مصدر العملاء</b><div style="margin-top:8px">${src.length?src.slice(0,8).map(([k,n])=>`<div style="margin:6px 0"><div class="row sp"><span style="font-size:13px">${esc(k)}</span><b style="font-size:13px">${n}</b></div><div class="bar"><i style="width:${n/maxS*100}%"></i></div></div>`).join(''):'<div class="mut" style="font-size:13px">مفيش مصادر مسجلة</div>'}</div></div>`;
+  h+=`<div class="card"><div class="row sp"><b>نسبة التحويل</b><b class="good" style="font-size:20px">${conv}%</b></div><div class="mut" style="font-size:13px;margin-top:4px">${sold} عميل تم البيع من ${S.leads.length} عميل.</div><div class="bar" style="margin-top:8px"><i style="width:${conv}%"></i></div></div>`;
+  h+=`<div class="card"><b>مكالماتك وزياراتك في الشهر</b><div style="margin-top:10px">${months.map((k,i)=>`<div style="margin:8px 0"><div class="row sp"><span style="font-size:12px">${mlab(k)}</span><span class="mut" style="font-size:12px">📞 ${callsM[i]} · 📍 ${visM[i]}</span></div><div class="bar" style="margin-top:3px"><i style="width:${callsM[i]/mx*100}%"></i></div><div class="bar" style="margin-top:3px"><i style="width:${visM[i]/mx*100}%;background:var(--blue)"></i></div></div>`).join('')}</div><div class="legend"><span><b style="background:var(--gold)"></b>مكالمات</span><span><b style="background:var(--blue)"></b>زيارات</span></div></div>`;
   return h}
 function repForm(r){r=r||{date:today()};
   modal(`<h2 style="margin-top:0">${r.id?'تعديل يوم':'تسجيل يوم'}</h2>
@@ -415,6 +431,26 @@ function vDeals(){
     h+='<div class="note" style="font-size:12px">اسحب الكارت مرحلة مرحلة بزر «التالي». للرجوع مرحلة ورا دوس «رجوع».</div>';
   }
   return h}
+const USTAT=['متاح','محجوز','متعاقد','مباع'];
+function unitCard(u){
+  const d=S.deals.find(x=>x.id===u.dealId);
+  return `<div class="card"><div class="row sp"><div><div class="name">${esc(u.code||'وحدة')}</div><div class="mut" style="font-size:12px">${esc(u.project||'')}${u.area?' · '+esc(u.area)+' م²':''}</div></div><span class="tag">${esc(u.status||'متاح')}</span></div>
+  ${u.price?`<div style="font-size:13px;margin-top:4px">💵 ${nf(u.price)}</div>`:''}
+  ${d?`<div class="mut" style="font-size:12px;margin-top:2px">🔗 مربوطة بصفقة: ${esc((lead(d.leadId)||{}).name||d.client||'—')}</div>`:''}
+  ${u.notes?`<div class="note">${esc(u.notes)}</div>`:''}
+  <div class="row" style="margin-top:8px"><button class="b sm" data-act="unitedit" data-id="${u.id}">تعديل</button><button class="b sm bad" data-act="unitdel" data-id="${u.id}">حذف</button></div></div>`}
+function unitForm(u){
+  u=u||{status:'متاح',project:(S.projects[0]||{}).name||'أصل'};
+  const projs=[...new Set([...S.projects.map(p=>p.name),'أصل',u.project].filter(Boolean))];
+  modal(`<h2 style="margin-top:0">${u.id?'تعديل وحدة':'وحدة جديدة'}</h2>
+  <label>المشروع</label><select id="u_project">${projs.map(p=>`<option ${p===u.project?'selected':''}>${esc(p)}</option>`).join('')}</select>
+  <label>كود / رقم الوحدة</label><input id="u_code" value="${esc(u.code)}" placeholder="A-12">
+  <label>المساحة (م²)</label><input id="u_area" inputmode="decimal" value="${esc(u.area)}">
+  <label>السعر</label><input id="u_price" inputmode="numeric" value="${esc(u.price)}">
+  <label>الحالة</label><select id="u_status">${USTAT.map(x=>`<option ${x===u.status?'selected':''}>${x}</option>`).join('')}</select>
+  <label>مربوطة بصفقة (اختياري)</label><select id="u_deal"><option value="">— من غير صفقة</option>${S.deals.map(d=>{const l=lead(d.leadId);return `<option value="${d.id}" ${d.id===u.dealId?'selected':''}>${esc((l?l.name:d.client)||'صفقة')} · ${esc(d.unit||d.project||'')}</option>`}).join('')}</select>
+  <label>ملاحظات</label><textarea id="u_notes">${esc(u.notes)}</textarea>
+  <div class="row" style="margin-top:12px"><button class="b gold" data-act="saveunit" data-id="${u.id||''}">حفظ</button><button class="b" data-close="1">إلغاء</button>${u.id?`<button class="b bad" data-act="unitdel" data-id="${u.id}" style="margin-inline-start:auto">حذف</button>`:''}</div>`)}
 function vMore(){
   const max=Math.max(1,...STATUSES.map(s=>S.leads.filter(l=>l.status===s).length));
   const ot=openTasks();
@@ -422,6 +458,9 @@ function vMore(){
   h+=`<h2>📊 مراحل العملاء</h2><div class="card">${STATUSES.map(s=>{const n=S.leads.filter(l=>l.status===s).length;return `<div style="margin:6px 0"><div class="row sp"><span>${s}</span><b>${n}</b></div><div class="bar"><i style="width:${n/max*100}%"></i></div></div>`}).join('')}</div>
   <h2>🏗 المشاريع والوحدات</h2><button class="b gold sm" data-act="projnew">+ مشروع</button>
   ${S.projects.map(p=>`<div class="card"><div class="row sp"><div class="name">${esc(p.name)}</div><div class="row"><button class="b sm" data-act="projedit" data-id="${p.id}">تعديل</button><button class="b sm bad" data-act="projdel" data-id="${p.id}">حذف</button></div></div><div class="mut" style="font-size:13px">${esc(p.area||'')} ${p.price?'· من '+esc(p.price):''}</div>${p.notes?`<div class="note">${esc(p.notes)}</div>`:''}</div>`).join('')}
+  <h2>🏢 مخزون الوحدات</h2><div class="card"><div class="row sp"><b>${S.units.length} وحدة</b><button class="b sm gold" data-act="unitnew">+ وحدة</button></div>
+  <div class="chips" style="margin:8px 0"><button class="chip ${ui.unSt==='الكل'?'on':''}" data-us="الكل">الكل</button>${USTAT.map(x=>`<button class="chip ${ui.unSt===x?'on':''}" data-us="${x}">${x} ${S.units.filter(u=>u.status===x).length}</button>`).join('')}</div>
+  ${(ui.unSt==='الكل'?S.units:S.units.filter(u=>u.status===ui.unSt)).length?(ui.unSt==='الكل'?S.units:S.units.filter(u=>u.status===ui.unSt)).map(unitCard).join(''):'<div class="mut" style="font-size:13px">مفيش وحدات مسجلة. ضيف وحدات أصل (كود، مساحة، سعر) واربطها بالصفقة.</div>'}</div>
   <h2>💾 نسخة احتياطية</h2>
   <div class="card"><div class="mut" style="font-size:13px;margin-bottom:8px">البيانات محفوظة في متصفحك على الجهاز ده بس. خد نسخة بشكل دوري، وفي حالة تغيير الجهاز استرجعها.</div>
   <div class="row"><button class="b gold" data-act="export">⬇️ نزّل نسخة</button><button class="b" data-act="import">⬆️ استرجاع نسخة</button><button class="b" data-act="csv">📄 تصدير العملاء CSV</button></div></div>
@@ -460,13 +499,14 @@ function projForm(p){p=p||{};modal(`<h2 style="margin-top:0">مشروع</h2><lab
 
 document.addEventListener('input',e=>{if(e.target.id==='q'){ui.q=e.target.value;const p=e.target.selectionStart;render();const q=document.getElementById('q');q.focus();q.setSelectionRange(p,p)}});
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-tab],[data-st],[data-cf],[data-cs],[data-oc],[data-nx],[data-dv],[data-rp],[data-act],[data-close]');if(!t)return;
+  const t=e.target.closest('[data-tab],[data-st],[data-cf],[data-cs],[data-oc],[data-nx],[data-dv],[data-rp],[data-us],[data-act],[data-close]');if(!t)return;
   if(t.dataset.tab){ui.tab=t.dataset.tab;render();window.scrollTo(0,0);return}
   if(t.dataset.st){ui.st=t.dataset.st;render();return}
   if(t.dataset.cf){ui.callFilter=t.dataset.cf;render();return}
   if(t.dataset.cs){ui.ccSt=t.dataset.cs;render();return}
   if(t.dataset.dv){ui.dv=t.dataset.dv;render();return}
   if(t.dataset.rp){ui.rp=t.dataset.rp;render();return}
+  if(t.dataset.us){ui.unSt=t.dataset.us;render();return}
   if(t.dataset.oc){callCtx.outcome=t.dataset.oc;document.querySelectorAll('#oc .chip').forEach(c=>c.classList.toggle('on',c===t));return}
   if(t.dataset.nx!==undefined&&t.closest('#nx')){callCtx.next=t.dataset.nx;document.getElementById('c_next').value=t.dataset.nx;document.querySelectorAll('#nx .chip').forEach(c=>c.classList.toggle('on',c===t));return}
   if(t.dataset.close&&!t.dataset.act){if(t.classList.contains('ov')&&e.target!==t)return;closeM();return}
@@ -521,6 +561,14 @@ document.addEventListener('click',e=>{
     S.ccalls.filter(x=>x.ccId===c.id).forEach(x=>S.calls.push({id:uid(),leadId:lid,ts:x.ts,outcome:x.outcome,note:x.note}));
     S.ccalls=S.ccalls.filter(x=>x.ccId!==c.id);S.cc=S.cc.filter(x=>x.id!==c.id);
     save();render();break}
+  case'unitnew':unitForm();break;
+  case'unitedit':unitForm(S.units.find(u=>u.id===id));break;
+  case'saveunit':{const o={project:v('u_project'),code:v('u_code').trim(),area:v('u_area'),price:v('u_price').replace(/[^\d.]/g,''),status:v('u_status'),dealId:v('u_deal'),notes:v('u_notes')};
+    if(!o.code){alert('اكتب كود الوحدة');return}
+    if(id)Object.assign(S.units.find(u=>u.id===id),o);else S.units.push(Object.assign({id:uid()},o));
+    if(o.dealId){const d=S.deals.find(x=>x.id===o.dealId);if(d){d.unit=o.code;if(!d.project)d.project=o.project}}
+    save();closeM();render();break}
+  case'unitdel':if(confirm('تحذف الوحدة؟')){S.units=S.units.filter(u=>u.id!==id);save();closeM();render()}break;
   case'tasknew':taskForm(null,id);break;
   case'taskedit':taskForm(S.tasks.find(x=>x.id===id));break;
   case'savetask':{const o={title:v('t_title').trim(),leadId:v('t_lead'),due:v('t_due'),time:v('t_time'),note:v('t_note')};
