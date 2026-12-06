@@ -13,8 +13,8 @@ header h1{margin:0;font-size:18px;color:var(--gold)}
 header small{color:var(--mut)}
 main{max-width:900px;margin:0 auto;padding:14px}
 nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;z-index:6;padding-bottom:env(safe-area-inset-bottom)}
-nav button{flex:1;background:none;border:0;color:var(--mut);padding:10px 2px;font-size:12px;font-family:inherit;cursor:pointer}
-nav button b{display:block;font-size:19px;margin-bottom:2px}
+nav button{flex:1;background:none;border:0;color:var(--mut);padding:9px 1px;font-size:11.5px;font-family:inherit;cursor:pointer}
+nav button b{display:block;font-size:17px;margin-bottom:2px}
 nav button.on{color:var(--gold)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -58,12 +58,13 @@ label{display:block;color:var(--mut);font-size:12px;margin:8px 0 3px}
 const KEY='re_crm_v1';
 const STATUSES=['جديد','اتصلت','مهتم','معاينة','تفاوض','حجز','تم البيع','مش مهتم'];
 const OUTCOMES=[['رد','✅ رد'],['مردش','📵 مردش'],['مشغول','⏳ مشغول'],['مهتم','🔥 مهتم'],['مش مهتم','❌ مش مهتم'],['رقم غلط','⚠️ رقم غلط']];
-const TABS=[['today','📅','النهارده'],['leads','👥','العملاء'],['calls','📞','مكالمات'],['visits','📍','معاينات'],['deals','💰','صفقات'],['more','⚙️','المزيد']];
-let ui={tab:'today',q:'',st:'الكل',callFilter:'الكل'};
+const CC_STATUSES=['جديد','اتصلت','مهتم','مش مهتم','رقم غلط'];
+const TABS=[['today','📅','النهارده'],['leads','👥','العملاء'],['cc','❄️','كولد كول'],['calls','📞','مكالمات'],['visits','📍','معاينات'],['deals','💰','صفقات'],['more','⚙️','المزيد']];
+let ui={tab:'today',q:'',st:'الكل',callFilter:'الكل',ccSt:'الكل'};
 const SYNC_URL='https://script.google.com/macros/s/AKfycbxGe8J1UU95mtZ7a4M192XwC9JSNGZz2xQ8kUs3EkA9hiSJBo2nbq1Zmk1gOp6p1tMf/exec';
-const COLS=['leads','calls','visits','deals','projects'];
+const COLS=['leads','calls','visits','deals','projects','cc','ccalls'];
 const PKEY='re_crm_pass_v1';
-function empty(){return{leads:[],calls:[],visits:[],deals:[],projects:[],u:{},del:{}}}
+function empty(){return{leads:[],calls:[],visits:[],deals:[],projects:[],cc:[],ccalls:[],u:{},del:{}}}
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.leads){d.u=d.u||{};d.del=d.del||{};COLS.forEach(c=>d[c]=d[c]||[]);return d}}catch(e){}return empty()}
 function persist(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('مش قادر يحفظ: '+e.message)}}
 let snap={},cryptoKey=null,syncing=false,dirty=false,again=false,pushTimer=null,needLock=false;
@@ -77,7 +78,7 @@ async function enc(obj){const iv=crypto.getRandomValues(new Uint8Array(12));cons
 async function dec(txt){const o=JSON.parse(txt);if(!o.ct)return null;const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(o.iv)},cryptoKey,unb64(o.ct));return JSON.parse(new TextDecoder().decode(pt))}
 async function fetchRemote(){const r=await fetch(SYNC_URL,{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return await r.text()}
 async function pushRemote(t){if(t.length>450000)alert('البيانات قربت تتخطى حد التخزين السحابي. نزّل نسخة احتياطية.');const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:t});if(!r.ok)throw new Error('http '+r.status)}
-const payload=()=>({leads:S.leads,calls:S.calls,visits:S.visits,deals:S.deals,projects:S.projects,u:S.u,del:S.del});
+const payload=()=>({leads:S.leads,calls:S.calls,visits:S.visits,deals:S.deals,projects:S.projects,cc:S.cc,ccalls:S.ccalls,u:S.u,del:S.del});
 const sig=o=>{const ids=[];COLS.forEach(c=>(o[c]||[]).forEach(r=>ids.push(r.id+':'+((o.u||{})[r.id]||0))));return ids.sort().join(',')+'|'+Object.keys(o.del||{}).sort().join(',')};
 function merge(R){
   const before=sig(S);
@@ -143,7 +144,7 @@ function fmtTs(ts){const d=new Date(ts);return ymd(d)+' '+pad(d.getHours())+':'+
 function render(){
   document.getElementById('dt').textContent=new Date().toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long'});
   document.getElementById('nav').innerHTML=TABS.map(t=>`<button class="${ui.tab===t[0]?'on':''}" data-tab="${t[0]}"><b>${t[1]}</b>${t[2]}</button>`).join('');
-  const f={today:vToday,leads:vLeads,calls:vCalls,visits:vVisits,deals:vDeals,more:vMore}[ui.tab];
+  const f={today:vToday,leads:vLeads,cc:vCC,calls:vCalls,visits:vVisits,deals:vDeals,more:vMore}[ui.tab];
   document.getElementById('app').innerHTML=f();
 }
 function leadCard(l,extra){
@@ -163,8 +164,11 @@ function vToday(){
   const vis=S.visits.filter(v=>!v.done&&v.date>=t).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).slice(0,5);
   const lateV=S.visits.filter(v=>!v.done&&v.date<t);
   const callsToday=S.calls.filter(c=>ymd(new Date(c.ts))===t);
+  const ccToday=S.ccalls.filter(c=>ymd(new Date(c.ts))===t).length;
+  const ccDue=S.cc.filter(c=>c.next&&c.next<=t&&c.status!=='مش مهتم'&&c.status!=='رقم غلط');
   const newL=S.leads.filter(l=>l.status==='جديد').length;
-  let h=`<div class="grid"><div class="stat"><b>${due.length}</b><span>متابعات مطلوبة</span></div><div class="stat"><b>${callsToday.length}</b><span>مكالمات النهارده</span></div><div class="stat"><b>${newL}</b><span>عملاء جدد</span></div><div class="stat"><b>${S.leads.length}</b><span>كل العملاء</span></div></div>`;
+  let h=`<div class="grid"><div class="stat"><b>${due.length}</b><span>متابعات مطلوبة</span></div><div class="stat"><b>${callsToday.length}</b><span>مكالمات العملاء</span></div><div class="stat"><b>${ccToday}</b><span>كولد كول النهارده</span></div><div class="stat"><b>${newL}</b><span>عملاء جدد</span></div><div class="stat" style="grid-column:1/-1"><b>${S.leads.length}</b><span>كل العملاء</span></div></div>`;
+  if(ccDue.length)h+=`<div class="card" style="border-color:var(--gold)"><div class="row sp"><b>❄️ ${ccDue.length} متابعة كولد كول مستنية</b><button class="b sm" data-tab="cc">افتح</button></div></div>`;
   h+='<h2>📞 متابعات النهارده والمتأخرة</h2>';
   h+=due.length?due.map(l=>leadCard(l)).join(''):'<div class="empty">مفيش متابعات مطلوبة 👌<br>ضيف عملاء أو حدد معاد متابعة.</div>';
   h+='<h2>📍 المعاينات الجاية</h2>';
@@ -188,6 +192,59 @@ function vCalls(){
   h+=`<div class="chips" style="margin:12px 0"><button class="chip ${ui.callFilter==='الكل'?'on':''}" data-cf="الكل">الكل</button>${OUTCOMES.map(o=>`<button class="chip ${ui.callFilter===o[0]?'on':''}" data-cf="${o[0]}">${o[1]}</button>`).join('')}</div>`;
   h+=cs.length?cs.slice(0,200).map(c=>{const l=lead(c.leadId);return `<div class="card"><div class="row sp"><div class="name">${esc(l?l.name:'(محذوف)')}</div><span class="tag">${esc(c.outcome)}</span></div><div class="mut" style="font-size:12px">${fmtTs(c.ts)}</div>${c.note?`<div class="note">${esc(c.note)}</div>`:''}</div>`}).join(''):'<div class="empty">لسه مفيش مكالمات متسجلة. من كارت العميل دوس "سجّل مكالمة".</div>';
   return h}
+const ccOf=id=>S.cc.find(c=>c.id===id);
+function ccTag(s){const cls=s==='مهتم'?'good':(s==='مش مهتم'||s==='رقم غلط')?'late':'';return `<span class="tag ${cls}">${esc(s)}</span>`}
+function ccCard(c){
+  const ph=normPhone(c.phone);
+  const n=S.ccalls.filter(x=>x.ccId===c.id).length;
+  return `<div class="card"><div class="row sp"><div><div class="name">${esc(c.name||'بدون اسم')}</div><div class="mut" dir="ltr" style="text-align:right">${esc(ph)}</div></div>${ccTag(c.status)}</div>
+  <div class="row" style="margin-top:4px;font-size:13px">${c.next?'⏰ '+dlabel(c.next):'<span class="mut">مفيش متابعة محددة</span>'}<span class="mut">· ${n} مكالمة${c.last?' · آخر تواصل '+c.last:''}</span></div>
+  ${c.notes?`<div class="note">${esc(c.notes)}</div>`:''}
+  <div class="row" style="margin-top:10px">
+  ${ph?`<a class="b ok sm" href="tel:${ph}">📞 اتصل</a><a class="b sm" target="_blank" rel="noopener" href="${waLink(ph)}">واتساب</a>`:''}
+  <button class="b gold sm" data-act="cccall" data-id="${c.id}">سجّل مكالمة</button>
+  <button class="b sm" data-act="ccedit" data-id="${c.id}">تعديل</button>
+  <button class="b sm" data-act="cctolead" data-id="${c.id}">حوّله لعميل</button></div></div>`}
+function ccDays(n){const out=[];for(let i=n-1;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);const k=ymd(d);out.push([k,S.ccalls.filter(c=>ymd(new Date(c.ts))===k).length])}return out}
+function ccReport(){
+  const t=today(),days=ccDays(7),max=Math.max(1,...days.map(x=>x[1]));
+  const week=days.reduce((a,x)=>a+x[1],0);
+  const mon=S.ccalls.filter(c=>ymd(new Date(c.ts)).slice(0,7)===t.slice(0,7)).length;
+  const wd=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+  let h=`<h2>📊 تقرير الكولد كول</h2><div class="card"><div class="grid"><div class="stat"><b>${week}</b><span>آخر 7 أيام</span></div><div class="stat"><b>${mon}</b><span>الشهر ده</span></div><div class="stat"><b>${S.ccalls.length}</b><span>الإجمالي</span></div><div class="stat"><b>${S.cc.filter(c=>c.status==='مهتم').length}</b><span>مهتمين</span></div></div><div style="margin-top:12px">`;
+  h+=days.slice().reverse().map(([k,n])=>{const d=new Date(k+'T00:00:00');return `<div style="margin:7px 0"><div class="row sp"><span style="font-size:13px">${wd[d.getDay()]} ${k.slice(8)}/${k.slice(5,7)}</span><b style="font-size:13px">${n}</b></div><div class="bar"><i style="width:${n/max*100}%"></i></div></div>`}).join('');
+  h+=`</div><div class="note" style="margin-top:8px">العدد ده عدد المكالمات اللي سجلتها كل يوم.</div></div>`;
+  return h}
+function vCC(){
+  const t=today();
+  const tc=S.ccalls.filter(c=>ymd(new Date(c.ts))===t);
+  const ans=tc.filter(c=>['رد','مهتم','مش مهتم'].includes(c.outcome)).length;
+  const due=S.cc.filter(c=>c.next&&c.next<=t&&c.status!=='مش مهتم'&&c.status!=='رقم غلط');
+  const cnt=s=>S.cc.filter(c=>c.status===s).length;
+  let ls=S.cc.filter(c=>ui.ccSt==='الكل'||c.status===ui.ccSt);
+  ls=[...ls].sort((a,b)=>(a.next||'9999').localeCompare(b.next||'9999'));
+  let h=`<div class="grid"><div class="stat"><b>${tc.length}</b><span>مكالمات النهارده</span></div><div class="stat"><b>${ans}</b><span>اتردّ عليها</span></div><div class="stat"><b>${S.cc.length}</b><span>أرقام كولد كول</span></div><div class="stat"><b>${cnt('مهتم')}</b><span>مهتمين</span></div></div>`;
+  h+=`<div class="row" style="margin:12px 0"><button class="b gold" data-act="ccnew">+ رقم جديد</button><button class="b" data-act="ccbulk">📋 لصق أرقام كتير</button></div>`;
+  if(due.length)h+=`<div class="card" style="border-color:var(--gold)"><b>⏰ ${due.length} مستني مكالمة متابعة</b><div class="mut" style="font-size:13px;margin-top:4px">ميعاد متابعتها النهارده أو عدّى، شوفهم في القايمة تحت.</div></div>`;
+  h+=`<div class="chips" style="margin:12px 0"><button class="chip ${ui.ccSt==='الكل'?'on':''}" data-cs="الكل">الكل ${S.cc.length}</button>${CC_STATUSES.map(s=>`<button class="chip ${ui.ccSt===s?'on':''}" data-cs="${s}">${s} ${cnt(s)}</button>`).join('')}</div>`;
+  h+=ls.length?ls.map(ccCard).join(''):'<div class="empty">مفيش أرقام كولد كول هنا.<br>ضيف رقم جديد أو الصق قايمة أرقام.</div>';
+  h+=ccReport();
+  return h}
+function ccForm(c){c=c||{status:'جديد'};
+  modal(`<h2 style="margin-top:0">${c.id?'تعديل رقم كولد كول':'رقم كولد كول جديد'}</h2>
+  <label>الاسم (لو معروف)</label><input id="cc_name" value="${esc(c.name)}">
+  <label>رقم الموبايل</label><input id="cc_phone" inputmode="tel" dir="ltr" style="text-align:right" value="${esc(c.phone)}">
+  <label>الحالة</label><select id="cc_status">${CC_STATUSES.map(s=>`<option ${s===c.status?'selected':''}>${s}</option>`).join('')}</select>
+  <label>معاد المتابعة الجاي</label><input id="cc_next" type="date" value="${esc(c.next)}">
+  <label>ملاحظات</label><textarea id="cc_notes">${esc(c.notes)}</textarea>
+  <div class="row" style="margin-top:12px"><button class="b gold" data-act="savecc" data-id="${c.id||''}">حفظ</button><button class="b" data-close="1">إلغاء</button>${c.id?`<button class="b bad" data-act="ccdel" data-id="${c.id}" style="margin-inline-start:auto">حذف</button>`:''}</div>`)}
+function ccCallForm(id){const c=ccOf(id);if(!c)return;callCtx={id,outcome:'رد',next:''};
+  modal(`<h2 style="margin-top:0">مكالمة كولد كول · ${esc(c.name||c.phone)}</h2><label>النتيجة</label><div class="chips" id="oc">${OUTCOMES.map(o=>`<button class="chip ${o[0]==='رد'?'on':''}" data-oc="${o[0]}">${o[1]}</button>`).join('')}</div>
+  <label>ملاحظات المكالمة</label><textarea id="c_note"></textarea>
+  <label>المتابعة الجاية</label><div class="chips" id="nx">${[['',' من غير'],[addDays(1),'بكرة'],[addDays(3),'بعد 3 أيام'],[addDays(7),'بعد أسبوع'],[addDays(14),'بعد أسبوعين']].map(x=>`<button class="chip" data-nx="${x[0]}">${x[1]}</button>`).join('')}</div>
+  <input id="c_next" type="date" style="margin-top:8px">
+  <label>غيّر الحالة (اختياري)</label><select id="c_status"><option value="">زي ما هي (${esc(c.status)})</option>${CC_STATUSES.map(s=>`<option>${s}</option>`).join('')}</select>
+  <div class="row" style="margin-top:12px"><button class="b gold" data-act="savecccall">حفظ</button><button class="b" data-close="1">إلغاء</button></div>`)}
 function visitCard(v){const l=lead(v.leadId);return `<div class="card"><div class="row sp"><div><div class="name">${esc(l?l.name:'(عميل محذوف)')}</div><div style="font-size:13px">${dlabel(v.date)} ${v.time?'· 🕒 '+esc(v.time):''}</div></div>${v.done?'<span class="tag good">تمت</span>':''}</div>${v.place?`<div class="mut" style="font-size:13px">📍 ${esc(v.place)}</div>`:''}${v.note?`<div class="note">${esc(v.note)}</div>`:''}
   <div class="row" style="margin-top:8px">${v.done?'':`<button class="b ok sm" data-act="visitdone" data-id="${v.id}">تمت</button>`}<button class="b sm bad" data-act="visitdel" data-id="${v.id}">حذف</button></div></div>`}
 function vVisits(){
@@ -241,10 +298,11 @@ function projForm(p){p=p||{};modal(`<h2 style="margin-top:0">مشروع</h2><lab
 
 document.addEventListener('input',e=>{if(e.target.id==='q'){ui.q=e.target.value;const p=e.target.selectionStart;render();const q=document.getElementById('q');q.focus();q.setSelectionRange(p,p)}});
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-tab],[data-st],[data-cf],[data-oc],[data-nx],[data-act],[data-close]');if(!t)return;
+  const t=e.target.closest('[data-tab],[data-st],[data-cf],[data-cs],[data-oc],[data-nx],[data-act],[data-close]');if(!t)return;
   if(t.dataset.tab){ui.tab=t.dataset.tab;render();window.scrollTo(0,0);return}
   if(t.dataset.st){ui.st=t.dataset.st;render();return}
   if(t.dataset.cf){ui.callFilter=t.dataset.cf;render();return}
+  if(t.dataset.cs){ui.ccSt=t.dataset.cs;render();return}
   if(t.dataset.oc){callCtx.outcome=t.dataset.oc;document.querySelectorAll('#oc .chip').forEach(c=>c.classList.toggle('on',c===t));return}
   if(t.dataset.nx!==undefined&&t.closest('#nx')){callCtx.next=t.dataset.nx;document.getElementById('c_next').value=t.dataset.nx;document.querySelectorAll('#nx .chip').forEach(c=>c.classList.toggle('on',c===t));return}
   if(t.dataset.close&&!t.dataset.act){if(t.classList.contains('ov')&&e.target!==t)return;closeM();return}
@@ -261,6 +319,32 @@ document.addEventListener('click',e=>{
     const st=v('c_status');if(st)l.status=st;else if(l.status==='جديد')l.status=callCtx.outcome==='مهتم'?'مهتم':'اتصلت';
     if(callCtx.outcome==='مش مهتم'&&!st)l.status='مش مهتم';
     save();closeM();render();break}
+  case'ccnew':ccForm();break;
+  case'ccedit':ccForm(ccOf(id));break;
+  case'savecc':{const o={name:v('cc_name').trim(),phone:normPhone(v('cc_phone')),status:v('cc_status'),next:v('cc_next'),notes:v('cc_notes')};
+    if(!o.name&&!o.phone){alert('اكتب اسم أو رقم');return}
+    if(id)Object.assign(ccOf(id),o);else S.cc.unshift(Object.assign({id:uid(),created:today(),last:''},o));
+    save();closeM();render();break}
+  case'ccdel':if(confirm('تحذف الرقم ده وكل مكالماته؟')){S.cc=S.cc.filter(c=>c.id!==id);S.ccalls=S.ccalls.filter(c=>c.ccId!==id);save();closeM();render()}break;
+  case'cccall':ccCallForm(id);break;
+  case'savecccall':{const c=ccOf(callCtx.id);if(!c)return;
+    S.ccalls.push({id:uid(),ccId:c.id,ts:Date.now(),outcome:callCtx.outcome,note:v('c_note')});
+    c.last=today();c.next=v('c_next');
+    const st=v('c_status');
+    if(st)c.status=st;else if(c.status==='جديد')c.status=callCtx.outcome==='مهتم'?'مهتم':'اتصلت';
+    if(callCtx.outcome==='مش مهتم'&&!st)c.status='مش مهتم';
+    if(callCtx.outcome==='رقم غلط'&&!st)c.status='رقم غلط';
+    save();closeM();render();break}
+  case'ccbulk':modal(`<h2 style="margin-top:0">لصق أرقام كولد كول</h2><div class="mut" style="font-size:13px">كل سطر رقم، والاسم لو موجود. مثال:<br>أحمد محمد 01012345678<br>01122334455</div><label>الأرقام</label><textarea id="ccb_txt" style="min-height:180px"></textarea><div class="row" style="margin-top:12px"><button class="b gold" data-act="saveccbulk">إضافة</button><button class="b" data-close="1">إلغاء</button></div>`);break;
+  case'saveccbulk':{let n=0,dup=0;const have=new Set(S.cc.map(c=>c.phone).concat(S.leads.map(l=>l.phone)));
+    v('ccb_txt').split(/\n/).forEach(line=>{line=line.trim();if(!line)return;const m=line.replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c)).match(/(\+?\d[\d\s-]{7,})/);const ph=m?normPhone(m[1]):'';const name=line.replace(m?m[0]:'','').replace(/[,،:-]/g,' ').trim();if(!ph&&!name)return;if(ph&&have.has(ph)){dup++;return}have.add(ph);S.cc.push({id:uid(),created:today(),last:'',name,phone:ph,status:'جديد',next:'',notes:''});n++});
+    save();closeM();render();alert('اتضاف '+n+' رقم'+(dup?' · '+dup+' رقم مكرر اتجاهل':''));break}
+  case'cctolead':{const c=ccOf(id);if(!c)return;if(!confirm('تنقل '+(c.name||c.phone)+' للعملاء بكل مكالماته؟'))return;
+    const lid=uid();
+    S.leads.unshift({id:lid,created:today(),last:c.last||'',name:c.name,phone:c.phone,project:'',budget:'',source:'كولد كول',status:c.status==='مهتم'?'مهتم':'اتصلت',next:c.next||'',notes:c.notes});
+    S.ccalls.filter(x=>x.ccId===c.id).forEach(x=>S.calls.push({id:uid(),leadId:lid,ts:x.ts,outcome:x.outcome,note:x.note}));
+    S.ccalls=S.ccalls.filter(x=>x.ccId!==c.id);S.cc=S.cc.filter(x=>x.id!==c.id);
+    save();render();break}
   case'visitnew':visitForm(id);break;
   case'savevisit':{S.visits.push({id:uid(),leadId:id,date:v('v_date'),time:v('v_time'),place:v('v_place'),note:v('v_note'),done:false});const l=lead(id);if(['جديد','اتصلت','مهتم'].includes(l.status))l.status='معاينة';l.next=v('v_date');save();closeM();render();break}
   case'visitdone':S.visits.find(x=>x.id===id).done=true;save();render();break;
