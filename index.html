@@ -62,7 +62,19 @@ label{display:block;color:var(--mut);font-size:12px;margin:8px 0 3px}
 .task{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}
 .task:first-child{border-top:0}
 .task .tt{flex:1;font-size:14px}
-.chk{width:24px;height:24px;border-radius:7px;border:1px solid var(--line);background:var(--card2);color:transparent;font-size:14px;line-height:1;padding:0;cursor:pointer;flex:0 0 auto}
+.chk{width:24px;height:24px;border-radius:7px;border:1px solid var(--line);background:var(--card2);color:var(--mut);font-size:14px;line-height:1;padding:0;cursor:pointer;flex:0 0 auto}
+.chk:active{background:var(--gold);color:#111}
+.chart{display:flex;align-items:flex-end;gap:3px;height:118px;margin-top:12px}
+.cbar{flex:1;display:flex;flex-direction:column;align-items:center;height:100%;min-width:0}
+.cbar .bars{flex:1;display:flex;align-items:flex-end;gap:1px;width:100%}
+.cbar i{display:block;flex:1;border-radius:2px 2px 0 0;min-height:2px}
+.cbar i.b1{background:var(--gold)}
+.cbar i.b2{background:var(--blue)}
+.cbar span{font-size:9px;color:var(--mut);margin-top:3px;white-space:nowrap}
+.legend{display:flex;gap:14px;font-size:11px;color:var(--mut);margin-top:8px;flex-wrap:wrap}
+.legend b{display:inline-block;width:8px;height:8px;border-radius:2px;margin-inline-end:4px}
+.kpi .d{font-size:11px;margin-top:3px}
+.kpi .s{font-size:10px;color:var(--mut);margin-top:1px}
 </style>
 </head>
 <body>
@@ -75,8 +87,10 @@ const KEY='re_crm_v1';
 const STATUSES=['جديد','اتصلت','مهتم','معاينة','تفاوض','حجز','تم البيع','مش مهتم'];
 const OUTCOMES=[['رد','✅ رد'],['مردش','📵 مردش'],['مشغول','⏳ مشغول'],['مهتم','🔥 مهتم'],['مش مهتم','❌ مش مهتم'],['رقم غلط','⚠️ رقم غلط']];
 const CC_STATUSES=['جديد','اتصلت','مهتم','مش مهتم','رقم غلط'];
+const DSTAGES=['جديد','متابعة','زيارة','حجز','تعاقد'];
+const dstage=d=>d.stage||'تعاقد';
 const TABS=[['today','📅','النهارده'],['leads','👥','العملاء'],['cc','❄️','كولد كول'],['calls','📞','مكالمات'],['visits','📍','معاينات'],['deals','💰','صفقات'],['reports','📊','التقارير'],['more','⚙️','المزيد']];
-let ui={tab:'today',q:'',st:'الكل',callFilter:'الكل',ccSt:'الكل'};
+let ui={tab:'today',q:'',st:'الكل',callFilter:'الكل',ccSt:'الكل',dv:'board',rp:'today',rf:'',rt:''};
 const SYNC_URL='https://script.google.com/macros/s/AKfycbxGe8J1UU95mtZ7a4M192XwC9JSNGZz2xQ8kUs3EkA9hiSJBo2nbq1Zmk1gOp6p1tMf/exec';
 const COLS=['leads','calls','visits','deals','projects','cc','ccalls','reps','tasks','units'];
 const PKEY='re_crm_pass_v1';
@@ -169,24 +183,80 @@ const REPF=[['numbers','أرقام كتبتها'],['answered','رد'],['noAnswer
 const repOf=d=>S.reps.find(r=>r.date===d);
 function repSum(list){const o={numbers:0,answered:0,noAnswer:0,interested:0};list.forEach(r=>REPF.forEach(f=>{o[f[0]]+=Number(r[f[0]]||0)}));return o}
 const repRate=s=>{const n=s.numbers;return n?Math.round(s.answered/n*100)+'%':'—'};
+const RPERS=[['today','النهارده'],['week','الأسبوع'],['month','الشهر'],['custom','مخصص']];
+function rpRange(){
+  const t=today();
+  if(ui.rp==='week')return [addDays(-6),t,'آخر 7 أيام'];
+  if(ui.rp==='month')return [t.slice(0,7)+'-01',t,'الشهر ده'];
+  if(ui.rp==='custom'){let f=ui.rf||addDays(-29),r=ui.rt||t;if(f>r){const x=f;f=r;r=x}return [f,r,'من '+f+' لـ '+r]}
+  return [t,t,'النهارده'];
+}
+function prevRange(f,r){const d1=new Date(f+'T00:00:00'),d2=new Date(r+'T00:00:00');const len=Math.round((d2-d1)/864e5)+1;const p2=new Date(d1);p2.setDate(p2.getDate()-1);const p1=new Date(p2);p1.setDate(p1.getDate()-(len-1));return [ymd(p1),ymd(p2)]}
+const repsIn=(f,r)=>S.reps.filter(x=>x.date>=f&&x.date<=r);
+const leadsIn=(f,r)=>S.leads.filter(l=>l.created&&l.created>=f&&l.created<=r);
+function daysIn(f,r,cap){const out=[];const d=new Date(f+'T00:00:00');const e=new Date(r+'T00:00:00');let i=0;while(d<=e&&i<400){out.push(ymd(d));d.setDate(d.getDate()+1);i++}return cap?out.slice(-cap):out}
+function dlt(cur,prev,pts){
+  if(!prev&&!cur)return '';
+  if(!prev)return '<span class="mut">أول فترة</span>';
+  const d=cur-prev;
+  const cls=d>0?'good':d<0?'late':'mut';
+  if(pts)return `<span class="${cls}"><span dir="ltr">${d>0?'+':''}${Math.round(d)}</span> نقطة</span>`;
+  const pc=Math.round(d/prev*100);
+  return `<span class="${cls}"><span dir="ltr">${d>0?'+':''}${pc}%</span></span>`;
+}
+const kpi=(label,val,deltaHtml,sub)=>`<div class="stat kpi"><b>${val}</b><span>${label}</span>${deltaHtml?`<div class="d">${deltaHtml}</div>`:''}${sub?`<div class="s">${sub}</div>`:''}</div>`;
+function repChart(days){
+  const rows=days.map(k=>{const r=repOf(k);return [k,Number(r&&r.numbers||0),Number(r&&r.answered||0)]});
+  const mx=Math.max(1,...rows.map(x=>Math.max(x[1],x[2])));
+  return `<div class="chart">${rows.map(([k,n,a])=>`<div class="cbar"><div class="bars"><i class="b1" style="height:${n/mx*100}%"></i><i class="b2" style="height:${a/mx*100}%"></i></div><span>${k.slice(8)}</span></div>`).join('')}</div>
+  <div class="legend"><span><b style="background:var(--gold)"></b>أرقام كتبتها</span><span><b style="background:var(--blue)"></b>رد</span></div>`;
+}
+function repFunnel(steps){
+  const top=Math.max(1,steps[0][1]);
+  return steps.map(([lbl,n],i)=>{const conv=i?Math.round(n/(steps[i-1][1]||1)*100):100;
+    const cols=['var(--gold)','#e0bd72','var(--blue)','var(--ok)'];
+    return `<div style="margin:10px 0"><div class="row sp"><span style="font-size:13px">${lbl}</span><b style="font-size:14px">${nf(n)}</b></div><div class="bar" style="height:10px"><i style="width:${Math.max(n/top*100,n?3:0)}%;background:${cols[i]||'var(--gold)'}"></i></div><div class="mut" style="font-size:11px;margin-top:2px">${i?'↓ '+conv+'% من اللي قبله':'الأساس'}</div></div>`}).join('');
+}
 function vReports(){
-  const t=today(),wf=addDays(-6),mf=t.slice(0,7)+'-01';
-  const td=repOf(t);
-  const sT=repSum(S.reps.filter(r=>r.date===t)),sW=repSum(S.reps.filter(r=>r.date>=wf&&r.date<=t)),sM=repSum(S.reps.filter(r=>r.date>=mf&&r.date<=t)),sA=repSum(S.reps);
-  const row=(lbl,s,cls)=>`<tr class="${cls||''}"><td>${lbl}</td>${REPF.map(f=>`<td>${nf(s[f[0]])}</td>`).join('')}</tr>`;
+  const t=today();
+  const [pf,pr,plabel]=rpRange();
+  const [vf,vr]=prevRange(pf,pr);
+  const cur=repSum(repsIn(pf,pr)),prev=repSum(repsIn(vf,vr));
+  const cRate=cur.numbers?Math.round(cur.answered/cur.numbers*100):0;
+  const pRate=prev.numbers?Math.round(prev.answered/prev.numbers*100):0;
+  const cInt=cur.answered?Math.round(cur.interested/cur.answered*100):0;
+  const pInt=prev.answered?Math.round(prev.interested/prev.answered*100):0;
+  const newClients=leadsIn(pf,pr).length,prevClients=leadsIn(vf,vr).length;
   let h='<h2>📊 التقارير</h2>';
-  h+=`<div class="card"><div class="row sp"><b>تسجيل النهارده</b><span class="mut" style="font-size:12px">${wdOf(t)} ${t.slice(8)}/${t.slice(5,7)}</span></div>`;
+  // period filter
+  h+=`<div class="chips">${RPERS.map(([k,l])=>`<button class="chip ${ui.rp===k?'on':''}" data-rp="${k}">${l}</button>`).join('')}</div>`;
+  if(ui.rp==='custom')h+=`<div class="card" style="margin-top:8px"><div class="row"><div style="flex:1"><label style="margin-top:0">من</label><input id="rf" type="date" value="${esc(ui.rf||addDays(-29))}"></div><div style="flex:1"><label style="margin-top:0">لـ</label><input id="rt" type="date" value="${esc(ui.rt||t)}"></div></div><div class="row" style="margin-top:8px"><button class="b gold sm" data-act="rapply">تطبيق</button></div></div>`;
+  h+=`<div class="mut" style="font-size:12px;margin:10px 0 6px">${plabel}${ui.rp!=='today'?' · المقارنة بالفترة اللي قبلها':''}</div>`;
+  // KPI row
+  h+=`<div class="grid">${kpi('أرقام كتبتها',nf(cur.numbers),dlt(cur.numbers,prev.numbers))}${kpi('رد',nf(cur.answered),dlt(cur.answered,prev.answered))}${kpi('مردش',nf(cur.noAnswer),dlt(cur.noAnswer,prev.noAnswer))}${kpi('مهتم',nf(cur.interested),dlt(cur.interested,prev.interested))}${kpi('نسبة الرد',cRate+'%',dlt(cRate,pRate,1),'من الأرقام')}${kpi('نسبة المهتمين',cInt+'%',dlt(cInt,pInt,1),'من اللي رد')}</div>`;
+  // manual entry (kept as is)
+  const td=repOf(t);
+  h+=`<div class="card" style="margin-top:10px"><div class="row sp"><b>تسجيل النهارده</b><span class="mut" style="font-size:12px">${wdOf(t)} ${t.slice(8)}/${t.slice(5,7)}</span></div>`;
   if(td){h+=`<div class="grid" style="margin-top:8px">${REPF.map(f=>`<div class="stat"><b>${nf(td[f[0]])}</b><span>${f[1]}</span></div>`).join('')}</div><div class="row" style="margin-top:10px"><button class="b gold sm" data-act="repedit" data-id="${td.id}">✏️ تعديل أرقام النهارده</button><button class="b sm" data-act="repnew">🗓 يوم تاني</button></div>`}
-  else{h+=`<div class="mut" style="font-size:13px;margin-top:6px">لسه مسجلتش أرقام النهارده. اكتب الأرقام بإيدك وأنا أجمعها.</div><div class="row" style="margin-top:8px"><button class="b gold" data-act="repnew">✍️ سجّل أرقام النهارده</button></div>`}
+  else{h+=`<div class="mut" style="font-size:13px;margin-top:6px">لسه مسجلتش أرقام النهارده.</div><div class="row" style="margin-top:8px"><button class="b gold" data-act="repnew">✍️ سجّل أرقام النهارده</button></div>`}
   h+='</div>';
-  h+=`<h2>الإجماليات</h2><div class="card"><table class="tbl"><thead><tr><th>الفترة</th>${REPF.map(f=>`<th>${f[1]}</th>`).join('')}</tr></thead><tbody>${row('النهارده',sT)}${row('آخر 7 أيام',sW)}${row('الشهر',sM)}${row('الإجمالي',sA,'sum')}</tbody></table>
-  <div class="grid" style="margin-top:10px"><div class="stat"><b>${repRate(sT)}</b><span>نسبة الرد النهارده</span></div><div class="stat"><b>${repRate(sM)}</b><span>نسبة الرد الشهر</span></div></div>
-  <div class="note" style="margin-top:8px">الأرقام دي اللي بتكتبها بإيدك في كل يوم، مش محسوبة من التبويبات التانية.</div></div>`;
+  // chart
+  const chartDays=(ui.rp==='today')?daysIn(addDays(-6),t):daysIn(pf,pr,31);
+  h+=`<h2>أرقام كتبتها مقابل الرد</h2><div class="card">${repChart(chartDays)}${ui.rp==='today'?'<div class="note" style="font-size:12px">الرسم بيوضح آخر 7 أيام.</div>':''}</div>`;
+  // funnel
+  h+=`<h2>المسار: من الرقم للعميل</h2><div class="card">${repFunnel([['أرقام كتبتها',cur.numbers],['رد',cur.answered],['مهتم',cur.interested],['عملاء جداد',newClients]])}<div class="mut" style="font-size:12px;margin-top:6px">العملاء الجداد = اللي ضفتهم بنفسك في الفترة (${nf(prevClients)} في الفترة اللي قبلها).</div></div>`;
+  // totals table
+  const wf=addDays(-6),mf=t.slice(0,7)+'-01';
+  const sT=repSum(repsIn(t,t)),sW=repSum(repsIn(wf,t)),sM=repSum(repsIn(mf,t)),sA=repSum(S.reps);
+  const row=(lbl,sm)=>`<tr><td>${lbl}</td>${REPF.map(f=>`<td>${nf(sm[f[0]])}</td>`).join('')}</tr>`;
+  h+=`<h2>الإجماليات</h2><div class="card"><table class="tbl"><thead><tr><th>الفترة</th>${REPF.map(f=>`<th>${f[1]}</th>`).join('')}</tr></thead><tbody>${row('النهارده',sT)}${row('آخر 7 أيام',sW)}${row('الشهر',sM)}<tr class="sum"><td>الإجمالي</td>${REPF.map(f=>`<td>${nf(sA[f[0]])}</td>`).join('')}</tr></tbody></table><div class="note" style="margin-top:8px">الأرقام دي اللي بتكتبها بإيدك، مش محسوبة من التبويبات التانية.</div></div>`;
+  // day by day
   const days=[...S.reps].sort((a,b)=>b.date.localeCompare(a.date));
   const mx=Math.max(1,...days.map(d=>Number(d.numbers||0)));
   h+='<h2>اليوم بيوم</h2>';
   h+=days.length?`<div class="card">${days.slice(0,31).map(d=>`<div class="rday"><div class="row sp"><b style="font-size:13px">${wdOf(d.date)} ${d.date.slice(8)}/${d.date.slice(5,7)}</b><span class="row" style="gap:4px"><button class="b sm" data-act="repedit" data-id="${d.id}">✏️</button><button class="b sm bad" data-act="repdel" data-id="${d.id}">🗑</button></span></div><div class="mut" style="font-size:12px;margin:2px 0">${nf(d.numbers)} رقم · ${nf(d.answered)} رد · ${nf(d.noAnswer)} مردش · ${nf(d.interested)} مهتم</div><div class="bar"><i style="width:${Number(d.numbers||0)/mx*100}%"></i></div></div>`).join('')}</div>`:'<div class="empty">لسه مفيش أيام متسجلة</div>';
-  const added=S.leads.filter(l=>l.created===t);
+  // clients
+  const added=leadsIn(t,t);
   h+=`<h2>👥 ضفت عملاء بإيدك</h2><div class="card"><div class="mut" style="font-size:13px">أي عميل بتضيفه من هنا ينزل في تبويب العملاء بالاسم والرقم.</div>
   <div class="row" style="margin-top:8px"><button class="b gold" data-act="quickadd">+ عميل جديد</button><button class="b" data-act="bulk">📋 لصق أرقام كتير</button></div>
   ${added.length?`<div style="margin-top:10px"><div class="mut" style="font-size:12px">ضفت النهارده ${added.length} عميل</div>${added.map(l=>`<div class="row sp" style="border-top:1px solid var(--line);padding:7px 0"><span>${esc(l.name||'بدون اسم')}</span><span class="mut" dir="ltr" style="font-size:13px">${esc(normPhone(l.phone))}</span></div>`).join('')}</div>`:`<div class="mut" style="font-size:12px;margin-top:8px">مفيش عملاء اتضافوا النهارده.</div>`}</div>`;
@@ -204,12 +274,32 @@ function leadCard(l,extra){
   return `<div class="card"><div class="row sp"><div><div class="name">${esc(l.name||'بدون اسم')}</div><div class="mut" dir="ltr" style="text-align:right">${esc(ph)}</div></div><span class="tag">${esc(l.status)}</span></div>
   <div class="row mut" style="margin-top:6px;font-size:13px">${l.project?'🏗 '+esc(l.project):''} ${l.budget?'· 💵 '+nf(l.budget):''} ${l.source?'· '+esc(l.source):''}</div>
   <div class="row" style="margin-top:4px;font-size:13px">${l.next?'⏰ '+dlabel(l.next):'<span class="mut">مفيش متابعة محددة</span>'} ${l.last?'<span class="mut">· آخر تواصل '+l.last+'</span>':''}</div>
+  ${(()=>{const ot=openTasks(l.id);return ot.length?`<div class="mut" style="font-size:12px">✅ ${ot.length} مهمة مفتوحة · أقربها ${dlabel(ot[0].due)}</div>`:''})()}
   ${l.notes?`<div class="note">${esc(l.notes)}</div>`:''}${extra||''}
   <div class="row" style="margin-top:10px">
   ${ph?`<a class="b ok sm" href="tel:${ph}">📞 اتصل</a><a class="b sm" target="_blank" rel="noopener" href="${waLink(ph)}">واتساب</a>`:''}
   <button class="b gold sm" data-act="calllog" data-id="${l.id}">سجّل مكالمة</button>
+  <button class="b sm" data-act="tasknew" data-id="${l.id}">✅ مهمة</button>
   <button class="b sm" data-act="visitnew" data-id="${l.id}">معاينة</button>
   <button class="b sm" data-act="editlead" data-id="${l.id}">تعديل</button></div></div>`}
+const openTasks=leadId=>S.tasks.filter(t=>!t.done&&(!leadId||t.leadId===leadId)).sort((a,b)=>(a.due||'').localeCompare(b.due||''));
+function taskRow(t){
+  const l=t.leadId?lead(t.leadId):null;
+  const late=t.due&&t.due<today();
+  return `<div class="task"><button class="chk" data-act="taskdone" data-id="${t.id}" title="تم">✓</button>
+  <div class="tt"><div>${esc(t.title||'مهمة')}</div>
+  <div class="mut" style="font-size:12px">${l?'👤 '+esc(l.name||l.phone)+' · ':''}${late?'<span class="late">متأخرة · '+t.due+'</span>':(t.due===today()?'<span class="today">النهارده</span>':'<span>'+t.due+'</span>')}${t.time?' · 🕒 '+esc(t.time):''}</div>
+  ${t.note?`<div class="note">${esc(t.note)}</div>`:''}</div>
+  <div class="row" style="gap:4px;flex:0 0 auto"><button class="b sm" data-act="tasksnooze" data-id="${t.id}">بكرة</button><button class="b sm bad" data-act="taskdel" data-id="${t.id}">🗑</button></div></div>`}
+function taskForm(t,leadId){
+  t=t||{due:today(),leadId:leadId||''};
+  modal(`<h2 style="margin-top:0">${t.id?'تعديل مهمة':'مهمة جديدة'}</h2>
+  <label>المهمة</label><input id="t_title" placeholder="اتصل بيه / ابعت العرض / متابعة حجز" value="${esc(t.title)}">
+  <label>العميل (اختياري)</label><select id="t_lead"><option value="">— من غير عميل</option>${S.leads.map(l=>`<option value="${l.id}" ${l.id===t.leadId?'selected':''}>${esc(l.name||l.phone)}</option>`).join('')}</select>
+  <label>الميعاد</label><input id="t_due" type="date" value="${esc(t.due)}">
+  <label>الساعة (اختياري)</label><input id="t_time" type="time" value="${esc(t.time)}">
+  <label>ملاحظات</label><textarea id="t_note">${esc(t.note)}</textarea>
+  <div class="row" style="margin-top:12px"><button class="b gold" data-act="savetask" data-id="${t.id||''}">حفظ</button><button class="b" data-close="1">إلغاء</button>${t.id?`<button class="b bad" data-act="taskdel" data-id="${t.id}" style="margin-inline-start:auto">حذف</button>`:''}</div>`)}
 function vToday(){
   const t=today();
   const due=S.leads.filter(l=>l.next&&l.next<=t&&!['تم البيع','مش مهتم'].includes(l.status)).sort((a,b)=>a.next.localeCompare(b.next));
@@ -219,7 +309,9 @@ function vToday(){
   const ccToday=S.ccalls.filter(c=>ymd(new Date(c.ts))===t).length;
   const ccDue=S.cc.filter(c=>c.next&&c.next<=t&&c.status!=='مش مهتم'&&c.status!=='رقم غلط');
   const newL=S.leads.filter(l=>l.status==='جديد').length;
-  let h=`<div class="grid"><div class="stat"><b>${due.length}</b><span>متابعات مطلوبة</span></div><div class="stat"><b>${callsToday.length}</b><span>مكالمات العملاء</span></div><div class="stat"><b>${ccToday}</b><span>كولد كول النهارده</span></div><div class="stat"><b>${newL}</b><span>عملاء جدد</span></div><div class="stat" style="grid-column:1/-1"><b>${S.leads.length}</b><span>كل العملاء</span></div></div>`;
+  const tdTasks=openTasks().filter(x=>!x.due||x.due<=t);
+  let h=`<div class="grid"><div class="stat"><b>${due.length}</b><span>متابعات مطلوبة</span></div><div class="stat"><b>${tdTasks.length}</b><span>مهام النهارده</span></div><div class="stat"><b>${callsToday.length}</b><span>مكالمات العملاء</span></div><div class="stat"><b>${ccToday}</b><span>كولد كول النهارده</span></div><div class="stat"><b>${newL}</b><span>عملاء جدد</span></div><div class="stat"><b>${S.leads.length}</b><span>كل العملاء</span></div></div>`;
+  h+=`<div class="card"><div class="row sp" style="margin-bottom:6px"><b>✅ مهام النهارده</b><button class="b sm gold" data-act="tasknew">+ مهمة</button></div>${tdTasks.length?tdTasks.map(taskRow).join(''):'<div class="mut" style="font-size:13px">مفيش مهام مستنية النهارده.</div>'}</div>`;
   if(ccDue.length)h+=`<div class="card" style="border-color:var(--gold)"><div class="row sp"><b>❄️ ${ccDue.length} متابعة كولد كول مستنية</b><button class="b sm" data-tab="cc">افتح</button></div></div>`;
   if(!repOf(t))h+=`<div class="card"><div class="row sp"><b>📊 مسجلتش أرقام النهارده</b><button class="b sm gold" data-tab="reports">سجّل</button></div></div>`;
   h+='<h2>📞 متابعات النهارده والمتأخرة</h2>';
@@ -305,21 +397,36 @@ function vVisits(){
   const dn=S.visits.filter(v=>v.done).sort((a,b)=>b.date.localeCompare(a.date));
   return `<div class="mut" style="margin-bottom:8px">لإضافة معاينة: من كارت العميل دوس "معاينة".</div><h2>جاية / مستنية</h2>${up.length?up.map(visitCard).join(''):'<div class="empty">مفيش</div>'}<h2>اللي تمت</h2>${dn.length?dn.map(visitCard).join(''):'<div class="empty">مفيش</div>'}`}
 function dealCalc(d){return Math.round(Number(d.value||0)*Number(d.pct||0)/100)}
+function dealCard(d){
+  const l=lead(d.leadId),st=dstage(d),i=DSTAGES.indexOf(st);
+  return `<div class="pcard"><div class="row sp"><div class="nm">${esc(l?l.name:(d.client||'—'))}</div><span class="mut" style="font-size:11px">${d.date||''}</span></div>
+  <div class="mut" style="font-size:12px;margin-top:2px">${esc(d.project||'')}${d.unit?' · '+esc(d.unit):''}</div>
+  <div style="font-size:13px;margin-top:4px">${nf(d.value)} · عمولة ${d.pct||0}% = <b class="good">${nf(dealCalc(d))}</b></div>
+  <div class="row" style="margin-top:7px;gap:4px"><button class="b sm gold" data-act="dstage" data-id="${d.id}" data-dir="1" ${i>=DSTAGES.length-1?'disabled style="opacity:.35"':''}>التالي</button><button class="b sm" data-act="dstage" data-id="${d.id}" data-dir="-1" ${i<=0?'disabled style="opacity:.35"':''}>رجوع</button><button class="b sm" data-act="dealedit" data-id="${d.id}">تعديل</button>${d.paid?'<span class="tag good" style="font-size:11px">اتحصلت</span>':''}</div></div>`}
 function vDeals(){
   const ds=[...S.deals].sort((a,b)=>(b.date||'').localeCompare(a.date||''));
   const tot=ds.reduce((a,d)=>a+dealCalc(d),0),paid=ds.filter(d=>d.paid).reduce((a,d)=>a+dealCalc(d),0);
-  return `<div class="grid"><div class="stat"><b>${ds.length}</b><span>صفقات</span></div><div class="stat"><b>${nf(tot)}</b><span>إجمالي العمولات</span></div><div class="stat"><b class="good">${nf(paid)}</b><span>اتحصل</span></div><div class="stat"><b class="today">${nf(tot-paid)}</b><span>لسه</span></div></div>
-  <div class="row" style="margin:12px 0"><button class="b gold" data-act="dealnew">+ صفقة</button></div>
-  ${ds.length?ds.map(d=>{const l=lead(d.leadId);return `<div class="card"><div class="row sp"><div class="name">${esc(l?l.name:d.client||'—')}</div><span class="tag ${d.paid?'good':''}">${d.paid?'العمولة اتحصلت':'العمولة لسه'}</span></div><div class="mut" style="font-size:13px">${esc(d.project||'')} ${d.unit?'· '+esc(d.unit):''} · ${d.date||''}</div><div style="margin-top:6px">قيمة الوحدة: <b>${nf(d.value)}</b> · العمولة ${d.pct||0}% = <b class="good">${nf(dealCalc(d))}</b></div><div class="row" style="margin-top:8px"><button class="b sm" data-act="dealpaid" data-id="${d.id}">${d.paid?'إلغاء التحصيل':'علّم إنها اتحصلت'}</button><button class="b sm" data-act="dealedit" data-id="${d.id}">تعديل</button><button class="b sm bad" data-act="dealdel" data-id="${d.id}">حذف</button></div></div>`}).join(''):'<div class="empty">لسه مفيش صفقات</div>'}`}
+  let h=`<div class="grid"><div class="stat"><b>${ds.length}</b><span>صفقات</span></div><div class="stat"><b>${nf(tot)}</b><span>إجمالي العمولات</span></div><div class="stat"><b class="good">${nf(paid)}</b><span>اتحصل</span></div><div class="stat"><b class="today">${nf(tot-paid)}</b><span>لسه</span></div></div>`;
+  h+=`<div class="row" style="margin:12px 0"><button class="b gold" data-act="dealnew">+ صفقة</button><button class="chip ${ui.dv==='board'?'on':''}" data-dv="board">🔀 لوحة</button><button class="chip ${ui.dv==='list'?'on':''}" data-dv="list">📋 قايمة</button></div>`;
+  if(ui.dv==='list'){
+    h+=ds.length?ds.map(d=>{const l=lead(d.leadId);return `<div class="card"><div class="row sp"><div class="name">${esc(l?l.name:d.client||'—')}</div><span class="tag ${d.paid?'good':''}">${d.paid?'العمولة اتحصلت':'العمولة لسه'}</span></div><div class="mut" style="font-size:13px">${esc(d.project||'')} ${d.unit?'· '+esc(d.unit):''} · ${d.date||''} · <b>${esc(dstage(d))}</b></div><div style="margin-top:6px">قيمة الوحدة: <b>${nf(d.value)}</b> · العمولة ${d.pct||0}% = <b class="good">${nf(dealCalc(d))}</b></div><div class="row" style="margin-top:8px"><button class="b sm" data-act="dealpaid" data-id="${d.id}">${d.paid?'إلغاء التحصيل':'علّم إنها اتحصلت'}</button><button class="b sm" data-act="dealedit" data-id="${d.id}">تعديل</button><button class="b sm bad" data-act="dealdel" data-id="${d.id}">حذف</button></div></div>`}).join(''):'<div class="empty">لسه مفيش صفقات</div>';
+  }else{
+    h+='<div class="board">'+DSTAGES.map(st=>{const col=ds.filter(d=>dstage(d)===st);return `<div class="col"><h4><span>${st}</span><span>${col.length}</span></h4>${col.length?col.map(dealCard).join(''):'<div class="mut" style="font-size:12px;padding:2px 0">مفيش</div>'}</div>`}).join('')+'</div>';
+    h+='<div class="note" style="font-size:12px">اسحب الكارت مرحلة مرحلة بزر «التالي». للرجوع مرحلة ورا دوس «رجوع».</div>';
+  }
+  return h}
 function vMore(){
   const max=Math.max(1,...STATUSES.map(s=>S.leads.filter(l=>l.status===s).length));
-  return `<h2>📊 مراحل العملاء</h2><div class="card">${STATUSES.map(s=>{const n=S.leads.filter(l=>l.status===s).length;return `<div style="margin:6px 0"><div class="row sp"><span>${s}</span><b>${n}</b></div><div class="bar"><i style="width:${n/max*100}%"></i></div></div>`}).join('')}</div>
+  const ot=openTasks();
+  let h=`<h2>✅ المهام</h2><div class="card"><div class="row sp" style="margin-bottom:6px"><b>${ot.length} مهمة مفتوحة</b><button class="b sm gold" data-act="tasknew">+ مهمة</button></div>${ot.length?ot.map(taskRow).join(''):'<div class="mut" style="font-size:13px">مفيش مهام مفتوحة</div>'}${S.tasks.filter(x=>x.done).length?`<div class="mut" style="font-size:12px;margin-top:8px">خلصت ${S.tasks.filter(x=>x.done).length} مهمة</div>`:''}</div>`;
+  h+=`<h2>📊 مراحل العملاء</h2><div class="card">${STATUSES.map(s=>{const n=S.leads.filter(l=>l.status===s).length;return `<div style="margin:6px 0"><div class="row sp"><span>${s}</span><b>${n}</b></div><div class="bar"><i style="width:${n/max*100}%"></i></div></div>`}).join('')}</div>
   <h2>🏗 المشاريع والوحدات</h2><button class="b gold sm" data-act="projnew">+ مشروع</button>
   ${S.projects.map(p=>`<div class="card"><div class="row sp"><div class="name">${esc(p.name)}</div><div class="row"><button class="b sm" data-act="projedit" data-id="${p.id}">تعديل</button><button class="b sm bad" data-act="projdel" data-id="${p.id}">حذف</button></div></div><div class="mut" style="font-size:13px">${esc(p.area||'')} ${p.price?'· من '+esc(p.price):''}</div>${p.notes?`<div class="note">${esc(p.notes)}</div>`:''}</div>`).join('')}
   <h2>💾 نسخة احتياطية</h2>
   <div class="card"><div class="mut" style="font-size:13px;margin-bottom:8px">البيانات محفوظة في متصفحك على الجهاز ده بس. خد نسخة بشكل دوري، وفي حالة تغيير الجهاز استرجعها.</div>
   <div class="row"><button class="b gold" data-act="export">⬇️ نزّل نسخة</button><button class="b" data-act="import">⬆️ استرجاع نسخة</button><button class="b" data-act="csv">📄 تصدير العملاء CSV</button></div></div>
-  <div class="card"><div class="mut" style="font-size:13px;margin-bottom:8px">المزامنة: ${cryptoKey?'شغالة (البيانات متشفرة في السحابة وبتظهر على كل أجهزتك بنفس الكلمة).':'مقفولة على الجهاز ده.'}</div><div class="row"><button class="b" data-act="syncnow">🔄 زامن دلوقتي</button><button class="b" data-act="logout">تسجيل خروج من الجهاز</button><button class="b bad" data-act="wipe">مسح كل البيانات</button></div></div>`}
+  <div class="card"><div class="mut" style="font-size:13px;margin-bottom:8px">المزامنة: ${cryptoKey?'شغالة (البيانات متشفرة في السحابة وبتظهر على كل أجهزتك بنفس الكلمة).':'مقفولة على الجهاز ده.'}</div><div class="row"><button class="b" data-act="syncnow">🔄 زامن دلوقتي</button><button class="b" data-act="logout">تسجيل خروج من الجهاز</button><button class="b bad" data-act="wipe">مسح كل البيانات</button></div></div>`;
+  return h}
 
 function modal(html){document.getElementById('modal').innerHTML=`<div class="ov" data-close="1"><div class="md">${html}</div></div>`}
 function closeM(){document.getElementById('modal').innerHTML=''}
@@ -343,25 +450,30 @@ function callForm(id){const l=lead(id);callCtx={id,outcome:'رد',next:''};
   <label>غيّر الحالة (اختياري)</label><select id="c_status"><option value="">زي ما هي (${esc(l.status)})</option>${STATUSES.map(s=>`<option>${s}</option>`).join('')}</select>
   <div class="row" style="margin-top:12px"><button class="b gold" data-act="savecall">حفظ</button><button class="b" data-close="1">إلغاء</button></div>`)}
 function visitForm(id){modal(`<h2 style="margin-top:0">معاينة جديدة · ${esc(lead(id).name)}</h2><label>التاريخ</label><input id="v_date" type="date" value="${addDays(1)}"><label>الساعة</label><input id="v_time" type="time"><label>المكان / الوحدة</label><input id="v_place"><label>ملاحظات</label><textarea id="v_note"></textarea><div class="row" style="margin-top:12px"><button class="b gold" data-act="savevisit" data-id="${id}">حفظ</button><button class="b" data-close="1">إلغاء</button></div>`)}
-function dealForm(d){d=d||{pct:2,date:today()};
+function dealForm(d){d=d||{pct:2,date:today(),stage:'جديد'};
+  const cur=d.stage||(d.id?'تعاقد':'جديد');
   modal(`<h2 style="margin-top:0">${d.id?'تعديل صفقة':'صفقة جديدة'}</h2><label>العميل</label><select id="d_lead"><option value="">—</option>${S.leads.map(l=>`<option value="${l.id}" ${l.id===d.leadId?'selected':''}>${esc(l.name)}</option>`).join('')}</select>
   <label>المشروع</label><input id="d_project" value="${esc(d.project)}"><label>الوحدة</label><input id="d_unit" value="${esc(d.unit)}"><label>قيمة الوحدة</label><input id="d_value" inputmode="numeric" value="${esc(d.value)}"><label>نسبة العمولة %</label><input id="d_pct" inputmode="decimal" value="${esc(d.pct)}"><label>التاريخ</label><input id="d_date" type="date" value="${esc(d.date)}">
+  <label>المرحلة</label><select id="d_stage">${DSTAGES.map(s=>`<option ${s===cur?'selected':''}>${s}</option>`).join('')}</select>
   <div class="row" style="margin-top:12px"><button class="b gold" data-act="savedeal" data-id="${d.id||''}">حفظ</button><button class="b" data-close="1">إلغاء</button></div>`)}
 function projForm(p){p=p||{};modal(`<h2 style="margin-top:0">مشروع</h2><label>الاسم</label><input id="p_name" value="${esc(p.name)}"><label>المنطقة</label><input id="p_area" value="${esc(p.area)}"><label>السعر / بيبدأ من</label><input id="p_price" value="${esc(p.price)}"><label>ملاحظات (مساحات، سداد، مطور...)</label><textarea id="p_notes">${esc(p.notes)}</textarea><div class="row" style="margin-top:12px"><button class="b gold" data-act="saveproj" data-id="${p.id||''}">حفظ</button><button class="b" data-close="1">إلغاء</button></div>`)}
 
 document.addEventListener('input',e=>{if(e.target.id==='q'){ui.q=e.target.value;const p=e.target.selectionStart;render();const q=document.getElementById('q');q.focus();q.setSelectionRange(p,p)}});
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-tab],[data-st],[data-cf],[data-cs],[data-oc],[data-nx],[data-act],[data-close]');if(!t)return;
+  const t=e.target.closest('[data-tab],[data-st],[data-cf],[data-cs],[data-oc],[data-nx],[data-dv],[data-rp],[data-act],[data-close]');if(!t)return;
   if(t.dataset.tab){ui.tab=t.dataset.tab;render();window.scrollTo(0,0);return}
   if(t.dataset.st){ui.st=t.dataset.st;render();return}
   if(t.dataset.cf){ui.callFilter=t.dataset.cf;render();return}
   if(t.dataset.cs){ui.ccSt=t.dataset.cs;render();return}
+  if(t.dataset.dv){ui.dv=t.dataset.dv;render();return}
+  if(t.dataset.rp){ui.rp=t.dataset.rp;render();return}
   if(t.dataset.oc){callCtx.outcome=t.dataset.oc;document.querySelectorAll('#oc .chip').forEach(c=>c.classList.toggle('on',c===t));return}
   if(t.dataset.nx!==undefined&&t.closest('#nx')){callCtx.next=t.dataset.nx;document.getElementById('c_next').value=t.dataset.nx;document.querySelectorAll('#nx .chip').forEach(c=>c.classList.toggle('on',c===t));return}
   if(t.dataset.close&&!t.dataset.act){if(t.classList.contains('ov')&&e.target!==t)return;closeM();return}
   const id=t.dataset.id,a=t.dataset.act;
   switch(a){
   case'quickadd':leadForm();break;
+  case'rapply':{ui.rf=v('rf');ui.rt=v('rt');render();break}
   case'repnew':repForm();break;
   case'repedit':repForm(S.reps.find(r=>r.id===id));break;
   case'saverep':{const date=v('r_date');if(!date){alert('اختار التاريخ');return}
@@ -409,13 +521,23 @@ document.addEventListener('click',e=>{
     S.ccalls.filter(x=>x.ccId===c.id).forEach(x=>S.calls.push({id:uid(),leadId:lid,ts:x.ts,outcome:x.outcome,note:x.note}));
     S.ccalls=S.ccalls.filter(x=>x.ccId!==c.id);S.cc=S.cc.filter(x=>x.id!==c.id);
     save();render();break}
+  case'tasknew':taskForm(null,id);break;
+  case'taskedit':taskForm(S.tasks.find(x=>x.id===id));break;
+  case'savetask':{const o={title:v('t_title').trim(),leadId:v('t_lead'),due:v('t_due'),time:v('t_time'),note:v('t_note')};
+    if(!o.title){alert('اكتب المهمة');return}if(!o.due)o.due=today();
+    if(id)Object.assign(S.tasks.find(x=>x.id===id),o);else S.tasks.push(Object.assign({id:uid(),done:false,created:today()},o));
+    save();closeM();render();break}
+  case'taskdone':{const tk=S.tasks.find(x=>x.id===id);if(tk){tk.done=true;tk.doneAt=today();save();render()}break}
+  case'tasksnooze':{const tk=S.tasks.find(x=>x.id===id);if(tk){const base=(tk.due&&tk.due>today())?tk.due:today();const dd=new Date(base+'T00:00:00');dd.setDate(dd.getDate()+1);tk.due=ymd(dd);save();render()}break}
+  case'taskdel':if(confirm('تحذف المهمة؟')){S.tasks=S.tasks.filter(x=>x.id!==id);save();closeM();render()}break;
+  case'dstage':{const d=S.deals.find(x=>x.id===id);if(!d)break;const i=DSTAGES.indexOf(dstage(d));const ni=i+Number(t.dataset.dir||1);if(ni<0||ni>=DSTAGES.length)break;d.stage=DSTAGES[ni];save();render();break}
   case'visitnew':visitForm(id);break;
   case'savevisit':{S.visits.push({id:uid(),leadId:id,date:v('v_date'),time:v('v_time'),place:v('v_place'),note:v('v_note'),done:false});const l=lead(id);if(['جديد','اتصلت','مهتم'].includes(l.status))l.status='معاينة';l.next=v('v_date');save();closeM();render();break}
   case'visitdone':S.visits.find(x=>x.id===id).done=true;save();render();break;
   case'visitdel':if(confirm('تحذف المعاينة؟')){S.visits=S.visits.filter(x=>x.id!==id);save();render()}break;
   case'dealnew':dealForm();break;
   case'dealedit':dealForm(S.deals.find(d=>d.id===id));break;
-  case'savedeal':{const o={leadId:v('d_lead'),project:v('d_project'),unit:v('d_unit'),value:v('d_value').replace(/[^\d.]/g,''),pct:v('d_pct'),date:v('d_date')};if(id)Object.assign(S.deals.find(d=>d.id===id),o);else S.deals.push(Object.assign({id:uid(),paid:false},o));if(o.leadId){const l=lead(o.leadId);if(l&&!['تم البيع'].includes(l.status)){l.status='تم البيع';l.next=''}}save();closeM();render();break}
+  case'savedeal':{const o={leadId:v('d_lead'),project:v('d_project'),unit:v('d_unit'),value:v('d_value').replace(/[^\d.]/g,''),pct:v('d_pct'),date:v('d_date'),stage:v('d_stage')};if(id)Object.assign(S.deals.find(d=>d.id===id),o);else S.deals.push(Object.assign({id:uid(),paid:false},o));if(o.leadId){const l=lead(o.leadId);if(l&&!['تم البيع'].includes(l.status)){l.status='تم البيع';l.next=''}}save();closeM();render();break}
   case'dealpaid':{const d=S.deals.find(d=>d.id===id);d.paid=!d.paid;save();render();break}
   case'dealdel':if(confirm('تحذف الصفقة؟')){S.deals=S.deals.filter(d=>d.id!==id);save();render()}break;
   case'projnew':projForm();break;
